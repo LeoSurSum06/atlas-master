@@ -60,7 +60,7 @@ Todo viene marcado. Desmarca lo que no quieras bajar ahora y haz clic en Grabar.
 
 Mientras graba puedes mirar otras materias. Al terminar, un aviso dice cuántas piezas quedaron grabadas y cuántas fallaron, si alguna falló.
 
-Para revisar a mano usa Revisar en curso, o Revisar esta materia dentro de una materia. Con esta última puedes revisar también las materias por cursar o cursadas, que la revisión automática no incluye. La revisión abre cada sección del campus, así que con varias materias tarda unos minutos. La revisión automática genera el PDF de la programación semanal como mucho una vez al día; la revisión a mano lo genera siempre.
+Para revisar a mano usa Revisar en curso, que antes vuelve a leer la lista de materias del campus, o Revisar esta materia dentro de una materia. Con esta última puedes revisar también las materias por cursar o cursadas, que la revisión automática no incluye. La revisión abre cada sección del campus, así que con varias materias tarda unos minutos. La revisión automática genera el PDF de la programación semanal como mucho una vez al día; la revisión a mano lo genera siempre.
 
 Si borras de tu carpeta un archivo ya descargado, la siguiente revisión lo vuelve a ofrecer como pendiente. Lo que UNIR retira del campus antes de que lo descargues deja de aparecer.
 
@@ -124,6 +124,8 @@ El material del campus pertenece a UNIR y a sus docentes. Úsalo para estudiar y
 | Una pieza no se pudo grabar | Entra en la materia y haz clic en Grabar selección. Si vuelve a fallar, activa Mostrar Edge mientras trabaja en Ajustes, repite y envía el texto del aviso rojo a quien te pasó la app |
 | Una materia no aparece donde la esperas | Mira en las otras teclas del selector, porque UNIR la clasifica por fechas. Si la ocultaste en el campus, vuelve a mostrarla allá |
 | A una materia le falta una sección | La app solo encuentra las secciones que el menú de la materia nombra Programación semanal, Temario, Recursos audiovisuales y Clases |
+| No aparece ninguna materia | Haz clic en Revisar en curso, que vuelve a leer la lista del campus. Si el aviso rojo sigue, activa Mostrar Edge mientras trabaja en Ajustes y repite. La app guarda un registro sin datos personales en %LOCALAPPDATA%\AtlasMaster\perfiles, archivo registro.log, que sirve para diagnosticar |
+| Aparece un botón de Edge en la barra de tareas mientras la app trabaja | Es normal en algunos equipos: si el campus rechaza el Edge invisible, la app usa uno con la ventana fuera de la pantalla. Se cierra solo al terminar |
 | La revisión tarda varios minutos | Es normal con muchas materias: la app abre cada sección del campus |
 | La actualización dice que la huella no coincide | La descarga llegó dañada. Vuelve a intentarlo; si se repite, descarga el instalador desde la página de GitHub |
 

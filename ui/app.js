@@ -167,7 +167,9 @@ function pintarLista() {
   if (!lista.length) {
     cont.append(el("p", { class: "vacio", text: S.cursos.length
       ? `No hay materias en «${ESTADOS[S.filtro]}».`
-      : "Todavía no hay materias. Cuando conectes tu cuenta aparecerán aquí." }));
+      : S.sesion === "ok"
+        ? "No se encontraron materias en tu cuenta. Pulsa «Revisar en curso» para leer el campus otra vez."
+        : "Todavía no hay materias. Cuando conectes tu cuenta aparecerán aquí." }));
     return;
   }
   const grupos = new Map();

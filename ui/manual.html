@@ -127,7 +127,7 @@ code { font-family: inherit; background: var(--crema); padding: 0 .25rem; }
 </ul>
 <p>Todo viene marcado. Desmarca lo que no quieras bajar ahora y haz clic en Grabar. Ahora no cierra la ventana sin descargar nada, y lo pendiente sigue esperando dentro de cada materia.</p>
 <p>Mientras graba puedes mirar otras materias. Al terminar, un aviso dice cuántas piezas quedaron grabadas y cuántas fallaron, si alguna falló.</p>
-<p>Para revisar a mano usa Revisar en curso, o Revisar esta materia dentro de una materia. Con esta última puedes revisar también las materias por cursar o cursadas, que la revisión automática no incluye. La revisión abre cada sección del campus, así que con varias materias tarda unos minutos. La revisión automática genera el PDF de la programación semanal como mucho una vez al día; la revisión a mano lo genera siempre.</p>
+<p>Para revisar a mano usa Revisar en curso, que antes vuelve a leer la lista de materias del campus, o Revisar esta materia dentro de una materia. Con esta última puedes revisar también las materias por cursar o cursadas, que la revisión automática no incluye. La revisión abre cada sección del campus, así que con varias materias tarda unos minutos. La revisión automática genera el PDF de la programación semanal como mucho una vez al día; la revisión a mano lo genera siempre.</p>
 <p>Si borras de tu carpeta un archivo ya descargado, la siguiente revisión lo vuelve a ofrecer como pendiente. Lo que UNIR retira del campus antes de que lo descargues deja de aparecer.</p>
 <h2>Dentro de una materia</h2>
 <p>Al hacer clic en una materia ves su contenido como un casete de dos lados. El lado A tiene la Programación semanal y el Temario. El lado B tiene los Recursos audiovisuales y las Clases. Cada pieza muestra su número, su título y uno de estos estados:</p>
@@ -242,6 +242,14 @@ code { font-family: inherit; background: var(--crema); padding: 0 .25rem; }
 <tr>
 <td>A una materia le falta una sección</td>
 <td>La app solo encuentra las secciones que el menú de la materia nombra Programación semanal, Temario, Recursos audiovisuales y Clases</td>
+</tr>
+<tr>
+<td>No aparece ninguna materia</td>
+<td>Haz clic en Revisar en curso, que vuelve a leer la lista del campus. Si el aviso rojo sigue, activa Mostrar Edge mientras trabaja en Ajustes y repite. La app guarda un registro sin datos personales en %LOCALAPPDATA%\AtlasMaster\perfiles, archivo registro.log, que sirve para diagnosticar</td>
+</tr>
+<tr>
+<td>Aparece un botón de Edge en la barra de tareas mientras la app trabaja</td>
+<td>Es normal en algunos equipos: si el campus rechaza el Edge invisible, la app usa uno con la ventana fuera de la pantalla. Se cierra solo al terminar</td>
 </tr>
 <tr>
 <td>La revisión tarda varios minutos</td>

@@ -38,6 +38,51 @@ VIDEO_MAX_MEMORIA = 400 * 1_048_576
 IGNORAR_CLASE = re.compile(r"^(Duración|Impartidor|He visto|No has|Has asistido|Ver grabación|Descarga)")
 
 
+JS_MOODLE_O_ANONIMO = r"""() => (typeof M !== 'undefined' && M.cfg && M.cfg.sesskey)
+    || (document.body && document.body.classList.contains('notloggedin'))"""
+
+# Pide las materias al propio Moodle, con la sesión de la página. Si alguna clasificación
+# falla, se piden todas juntas y se clasifican por fechas.
+JS_CLASIFICACION = r"""async () => {
+    if (typeof M === 'undefined' || !M.cfg || !M.cfg.sesskey)
+        return {error: 'la página no es el campus (' + location.pathname + ', «' + document.title.slice(0, 60) + '»)'};
+    const fn = 'core_course_get_enrolled_courses_by_timeline_classification';
+    const pedir = async (c) => {
+        const r = await fetch(M.cfg.wwwroot + '/lib/ajax/service.php?sesskey=' + encodeURIComponent(M.cfg.sesskey) + '&info=' + fn, {
+            method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify([{index: 0, methodname: fn,
+                args: {offset: 0, limit: 0, classification: c, sort: 'fullname'}}])});
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const j = await r.json();
+        if (!Array.isArray(j) || !j[0]) throw new Error('respuesta vacía');
+        if (j[0].error) throw new Error((j[0].exception && (j[0].exception.errorcode || j[0].exception.message)) || 'error');
+        return j[0].data.courses.map(x => ({id: x.id, nombre: x.fullname,
+            categoria: x.coursecategory || '', inicio: x.startdate, fin: x.enddate}));
+    };
+    const out = {}, errores = [];
+    for (const c of ['inprogress', 'future', 'past']) {
+        try { out[c] = await pedir(c); } catch (e) { errores.push(c + ': ' + e.message); }
+    }
+    if (!errores.length) return out;
+    try { return {todas: await pedir('all')}; } catch (e) { errores.push('all: ' + e.message); }
+    return {error: errores.join('; ')};
+}"""
+
+
+def clasificar_por_fechas(cursos: list[dict], ahora_s: float) -> dict:
+    """Reparte las materias en curso, por cursar y cursadas según sus fechas de Moodle."""
+    out = {"inprogress": [], "future": [], "past": []}
+    for c in cursos:
+        inicio, fin = c.get("inicio") or 0, c.get("fin") or 0
+        if inicio and inicio > ahora_s:
+            out["future"].append(c)
+        elif fin and fin < ahora_s:
+            out["past"].append(c)
+        else:
+            out["inprogress"].append(c)
+    return out
+
+
 class SesionVencida(Exception):
     pass
 
@@ -279,6 +324,7 @@ class Motor:
         self._cancel = threading.Event()
         self._pw = self._ctx = self.page = None
         self._visible = False
+        self._ua = ""  # agente de usuario sin la marca "Headless"
         self._prog_cache: dict[int, Path] = {}
         self._cont = {}
         self.ocupado = False
@@ -378,19 +424,40 @@ class Motor:
                 pass
         self._ctx = self.page = None
 
+    def _modo_oculto(self) -> bool:
+        return self.estado.datos.get("modo_nav") == "oculto"
+
     def _abrir(self, visible: bool):
         self._cerrar_ctx()
         self.dir_tmp.mkdir(parents=True, exist_ok=True)
         for f in self.dir_tmp.iterdir():
             if f.is_file() and not f.name.startswith("prog_"):
                 f.unlink(missing_ok=True)
-        opciones = dict(channel="msedge", headless=not visible, accept_downloads=True,
-                        downloads_path=str(self.dir_tmp), locale="es-ES")
+        # Sin ventana se usa el modo headless de Edge. Si el campus lo rechaza, se pasa al
+        # modo "oculto": Edge normal con la ventana fuera de la pantalla.
+        oculto = not visible and self._modo_oculto()
+        sin_ventana = not visible and not oculto
+        opciones = dict(channel="msedge", headless=sin_ventana, accept_downloads=True,
+                        downloads_path=str(self.dir_tmp), locale="es-ES",
+                        args=["--disable-blink-features=AutomationControlled"])
         if visible:
             opciones["no_viewport"] = True
         else:
             opciones["viewport"] = {"width": 1366, "height": 900}
-        self._ctx = self._pw.chromium.launch_persistent_context(str(self.dir_nav), **opciones)
+        if oculto:
+            opciones["args"] += ["--window-position=-32000,-32000", "--window-size=1366,900"]
+        if sin_ventana and self._ua:
+            opciones["user_agent"] = self._ua
+        lanzar = self._pw.chromium.launch_persistent_context
+        self._ctx = lanzar(str(self.dir_nav), **opciones)
+        if sin_ventana and not self._ua:
+            pagina = self._ctx.pages[0] if self._ctx.pages else self._ctx.new_page()
+            ua = pagina.evaluate("navigator.userAgent") or ""
+            self._ua = ua.replace("HeadlessChrome", "Chrome").replace("HeadlessEdg", "Edg")
+            if self._ua != ua:
+                self._ctx.close()
+                opciones["user_agent"] = self._ua
+                self._ctx = lanzar(str(self.dir_nav), **opciones)
         self._restaurar_sesion()
         self.page = self._ctx.pages[0] if self._ctx.pages else self._ctx.new_page()
         self.page.set_default_timeout(60_000)
@@ -420,15 +487,62 @@ class Motor:
             if self._en_login():
                 raise SesionVencida()
 
+    def _log(self, texto: str):
+        """Registro local para diagnóstico. Sin cookies, contraseñas ni direcciones con parámetros."""
+        try:
+            ruta = self.estado.dir / "registro.log"
+            if ruta.exists() and ruta.stat().st_size > 200_000:
+                ruta.replace(ruta.with_suffix(".log.1"))
+            with open(ruta, "a", encoding="utf-8") as f:
+                f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + texto.replace("\n", " ")[:500] + "\n")
+        except OSError:
+            pass
+
+    def _campus_listo(self, espera: int = 15_000) -> dict:
+        """Espera a que Moodle cargue de verdad: la dirección /my/ no basta, porque un
+        bloqueo del cortafuegos del campus se sirve en la misma dirección."""
+        try:
+            self.page.wait_for_load_state("load", timeout=espera)
+        except Exception:
+            pass
+        try:
+            self.page.wait_for_function(JS_MOODLE_O_ANONIMO, timeout=espera)
+        except Exception:
+            pass
+        try:
+            return self.page.evaluate(r"""() => ({
+                moodle: typeof M !== 'undefined' && !!(M.cfg && M.cfg.sesskey),
+                anonimo: !!document.body && document.body.classList.contains('notloggedin'),
+                titulo: (document.title || '').trim().slice(0, 80)})""")
+        except Exception as e:
+            return {"moodle": False, "anonimo": False, "titulo": str(e).splitlines()[0][:80]}
+
     # ---- sesión
     def _verificar(self) -> bool:
         self._listo()
         self.emitir("estado", texto="CONECTANDO")
-        self.page.goto(CAMPUS + "/my/", wait_until="domcontentloaded")
-        try:
-            self.page.wait_for_url(RE_MY, timeout=25_000)
-        except PWTimeout:
-            self.emitir("sesion", estado="requerida", mensaje="Conecta tu cuenta de UNIR para empezar.")
+        for intento in (1, 2):
+            self.page.goto(CAMPUS + "/my/", wait_until="domcontentloaded")
+            try:
+                self.page.wait_for_url(RE_MY, timeout=25_000)
+            except PWTimeout:
+                self.emitir("sesion", estado="requerida", mensaje="Conecta tu cuenta de UNIR para empezar.")
+                return False
+            info = self._campus_listo()
+            if info["anonimo"]:
+                self.emitir("sesion", estado="requerida", mensaje="Conecta tu cuenta de UNIR para empezar.")
+                return False
+            if info["moodle"]:
+                break
+            modo = "visible" if self._visible else ("oculto" if self._modo_oculto() else "headless")
+            self._log(f"el campus no cargó (modo {modo}, título «{info['titulo']}»)")
+            if intento == 1 and not self._visible and not self._modo_oculto():
+                self.estado.fijar("modo_nav", "oculto")
+                self._abrir(False)
+                continue
+            self.emitir("sesion", estado="requerida",
+                        mensaje="El campus de UNIR no cargó con normalidad. Prueba de nuevo en unos minutos "
+                                "o activa «Mostrar Edge mientras trabaja» en Ajustes.")
             return False
         usuario = ""
         try:
@@ -484,39 +598,61 @@ class Motor:
         self.emitir("sesion", estado="requerida", mensaje="Sesión cerrada en este PC.")
 
     # ---- materias
+    def _leer_clasificacion(self) -> tuple[dict | None, str]:
+        fallo = ""
+        for intento in (1, 2):
+            try:
+                r = self.page.evaluate(JS_CLASIFICACION)
+            except Exception as e:
+                r = {"error": str(e).splitlines()[0][:200]}
+            if r and "error" not in r:
+                if "todas" in r:
+                    r = clasificar_por_fechas(r["todas"], time.time())
+                return r, ""
+            fallo = (r or {}).get("error", "sin respuesta")
+            self._log(f"clasificación, intento {intento}: {fallo}")
+            if intento == 1:
+                self._ir(CAMPUS + "/my/")
+                self._campus_listo()
+        return None, fallo
+
+    def _enlaces_cursos(self) -> list[dict]:
+        """Plan B: los cursos enlazados en «Mis cursos» o, si no, en la página de inicio."""
+        for ruta in ("/my/courses.php", "/my/"):
+            try:
+                self._ir(CAMPUS + ruta)
+                self._campus_listo()
+                self.page.wait_for_selector('a[href*="/course/view.php"]', timeout=20_000)
+            except (SesionVencida, Cancelado):
+                raise
+            except Exception:
+                continue
+            lista = self.page.evaluate(r"""() => { const r = {};
+                document.querySelectorAll('a[href*="/course/view.php"]').forEach(a => {
+                    const m = a.href.match(/[?&]id=(\d+)/); if (!m || m[1] === '1') return;
+                    const t = (a.innerText || a.title || '').trim().replace(/\s+/g, ' ');
+                    if (!r[m[1]] || t.length > r[m[1]].length) r[m[1]] = t; });
+                return Object.entries(r).map(([id, nombre]) => ({id: +id, nombre, categoria: ''})); }""")
+            if lista:
+                return lista
+        return []
+
     def _t_cursos(self):
         self._listo()
         self.emitir("estado", texto="LEYENDO MATERIAS")
         if not RE_MY.match(self.page.url or ""):
             self._ir(CAMPUS + "/my/")
-        datos = None
-        try:
-            datos = self.page.evaluate(r"""async () => {
-                const sk = M.cfg.sesskey, out = {};
-                const fn = 'core_course_get_enrolled_courses_by_timeline_classification';
-                for (const c of ['inprogress', 'future', 'past']) {
-                    const r = await fetch(M.cfg.wwwroot + '/lib/ajax/service.php?sesskey=' + sk + '&info=' + fn, {
-                        method: 'POST', headers: {'Content-Type': 'application/json'},
-                        body: JSON.stringify([{index: 0, methodname: fn,
-                            args: {offset: 0, limit: 0, classification: c, sort: 'fullname'}}])});
-                    const j = await r.json();
-                    if (!j[0] || j[0].error) throw new Error('ajax');
-                    out[c] = j[0].data.courses.map(x => ({id: x.id, nombre: x.fullname,
-                        categoria: x.coursecategory || '', inicio: x.startdate, fin: x.enddate}));
-                }
-                return out; }""")
-        except Exception:
-            datos = None
+        self._campus_listo()
+        datos, fallo = self._leer_clasificacion()
         if not datos:
-            # Plan B: los enlaces de la página de inicio, sin estado.
-            self.page.wait_for_timeout(2500)
-            lista = self.page.evaluate(r"""() => { const r = {};
-                document.querySelectorAll('a[href*="/course/view.php"]').forEach(a => {
-                    const m = a.href.match(/[?&]id=(\d+)/); if (!m) return;
-                    const t = (a.innerText || a.title || '').trim().replace(/\s+/g, ' ');
-                    if (!r[m[1]] || t.length > r[m[1]].length) r[m[1]] = t; });
-                return Object.entries(r).map(([id, nombre]) => ({id: +id, nombre, categoria: ''})); }""")
-            datos = {"sin_clasificar": lista}
+            lista = self._enlaces_cursos()
+            self._log(f"plan B: {len(lista)} materias por enlaces")
+            datos = {"sin_clasificar": lista} if lista else None
+        if not datos:
+            self.emitir("aviso", mensaje="No se pudieron leer tus materias en UNIR. Pulsa «Revisar en curso» "
+                                         "para intentarlo de nuevo. Detalle: " + (fallo or "sin respuesta")[:120])
+            self.emitir("cursos", cursos=resumen_cursos(self.estado.copia()))
+            return
         with self.estado.lock:
             if "sin_clasificar" in datos:
                 for cur in self.estado.datos["cursos"].values():
@@ -530,13 +666,15 @@ class Motor:
                     if clasif in CLASIF:
                         cur.update(categoria=c.get("categoria", ""), estado=CLASIF[clasif],
                                    inicio=c.get("inicio"), fin=c.get("fin"))
+                        cur.pop("visto_en_inicio", None)
                     else:  # plan B: conserva lo que se sabía de antes
                         cur.setdefault("estado", "sin_clasificar")
                         cur["visto_en_inicio"] = True
             asignar_carpetas(self.estado.datos["cursos"])
             self.estado.guardar()
         if "sin_clasificar" in datos:
-            self.emitir("aviso", mensaje="No se pudo leer la clasificación de UNIR. Se muestran las materias de la página de inicio.")
+            self.emitir("aviso", mensaje="No se pudo leer la clasificación de UNIR. Se muestran las materias "
+                                         "enlazadas en tu campus, sin separar por estado.")
         self.emitir("cursos", cursos=resumen_cursos(self.estado.copia()))
 
     def _secciones(self, cid: int) -> dict[str, str]:

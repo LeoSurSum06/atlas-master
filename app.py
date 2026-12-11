@@ -191,7 +191,9 @@ class Api:
             self._activo().tarea("escanear", ids, False)
 
     def revisar_en_curso(self):
-        self._activo().tarea("revisar_en_curso")
+        m = self._activo()
+        m.tarea("cursos")  # relee la lista de materias antes de revisar
+        m.tarea("revisar_en_curso")
 
     def descargar(self, pedidos):
         limpio = []

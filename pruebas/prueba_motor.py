@@ -162,5 +162,72 @@ try:
 except RuntimeError:
     pass
 
+# 9 lectura de materias y detección de bloqueo del campus (fallo de la 1.0.1)
+ahora_s = 1_800_000_000
+r = M.clasificar_por_fechas([{"id": 1, "inicio": ahora_s - 10, "fin": ahora_s + 10},
+                             {"id": 2, "inicio": ahora_s + 99, "fin": 0},
+                             {"id": 3, "inicio": ahora_s - 99, "fin": ahora_s - 5},
+                             {"id": 4, "inicio": 0, "fin": 0}], ahora_s)
+assert [c["id"] for c in r["inprogress"]] == [1, 4] and r["future"][0]["id"] == 2 and r["past"][0]["id"] == 3
+
+per2 = cfg.crear("Bloqueo", str(T / "mat2")); est2 = almacen.Estado(per2["id"])
+class Pag:
+    url = M.CAMPUS + "/my/"
+    def __init__(s): s.respuestas = []
+    def evaluate(s, js, *a): return s.respuestas.pop(0) if s.respuestas else {"error": "x"}
+    def goto(s, url, **k): s.url = url
+    def wait_for_url(s, *a, **k): pass
+class Mc(M.Motor):
+    def __init__(s):
+        s.perfil, s.estado = per2, est2
+        s.ev = []; s.emitir = lambda t, **k: s.ev.append((t, k))
+        s._cancel = threading.Event(); s.page = Pag(); s._visible = False
+        s.campus = []; s.abiertos = 0; s.enlaces = []
+    def _listo(s): pass
+    def _ir(s, url): s.page.url = url
+    def _campus_listo(s, espera=0): return s.campus.pop(0) if s.campus else {"moodle": True, "anonimo": False, "titulo": ""}
+    def _enlaces_cursos(s): return s.enlaces
+    def _abrir(s, visible): s.abiertos += 1
+    def _guardar_sesion(s): pass
+    def _log(s, t): s.ev.append(("log", {"t": t}))
+
+mc = Mc()
+# a) Akamai devuelve su página en /my/: se pasa al modo oculto y se reintenta
+mc.campus = [{"moodle": False, "anonimo": False, "titulo": "Access Denied"},
+             {"moodle": True, "anonimo": False, "titulo": "Inicio"}]
+mc.page.respuestas = ["Fredy"]
+assert mc._verificar() is True and mc.abiertos == 1 and est2.datos["modo_nav"] == "oculto"
+# b) bloqueado también en modo oculto: no se da la sesión por buena
+mc.campus = [{"moodle": False, "anonimo": False, "titulo": "Access Denied"}]
+assert mc._verificar() is False and mc.abiertos == 1
+assert mc.ev[-1][0] == "sesion" and mc.ev[-1][1]["estado"] == "requerida"
+# c) sesión caducada
+mc.campus = [{"moodle": False, "anonimo": True, "titulo": ""}]
+assert mc._verificar() is False
+# d) clasificación normal
+mc.ev.clear()
+mc.page.respuestas = [{"inprogress": [{"id": 10, "nombre": "Visión artificial (PER 1)", "categoria": "", "inicio": 1, "fin": 0}],
+                       "future": [], "past": [{"id": 11, "nombre": "Estadística (PER 1)", "categoria": "", "inicio": 1, "fin": 2}]}]
+mc._t_cursos()
+assert est2.datos["cursos"]["10"]["estado"] == "en_curso" and est2.datos["cursos"]["11"]["estado"] == "cursada"
+assert not [e for e in mc.ev if e[0] == "aviso"]
+# e) una clasificación falla: se piden todas y se clasifican por fechas
+mc.page.respuestas = [{"todas": [{"id": 12, "nombre": "Redes (PER 1)", "categoria": "", "inicio": 1, "fin": 0}]}]
+mc._t_cursos()
+assert est2.datos["cursos"]["12"]["estado"] == "en_curso"
+# f) la clasificación falla dos veces: plan B por enlaces, sin borrar lo sabido
+mc.ev.clear(); mc.page.respuestas = [{"error": "HTTP 403"}, {"error": "HTTP 403"}]
+mc.enlaces = [{"id": 10, "nombre": "otro nombre", "categoria": ""}, {"id": 13, "nombre": "Nueva", "categoria": ""}]
+mc._t_cursos()
+assert est2.datos["cursos"]["10"]["estado"] == "en_curso" and est2.datos["cursos"]["10"]["nombre"] == "Visión artificial (PER 1)"
+assert est2.datos["cursos"]["13"]["estado"] == "sin_clasificar"
+assert any(e[0] == "aviso" and "clasificación" in e[1]["mensaje"] for e in mc.ev)
+# g) todo falla: aviso con el detalle y la lista intacta
+mc.ev.clear(); mc.page.respuestas = [{"error": "HTTP 403"}, {"error": "HTTP 403"}]; mc.enlaces = []
+mc._t_cursos()
+av = [e for e in mc.ev if e[0] == "aviso"]
+assert av and "HTTP 403" in av[0][1]["mensaje"] and "13" in est2.datos["cursos"]
+assert [e for e in mc.ev if e[0] == "cursos"]
+
 print("todas las pruebas pasaron")
 shutil.rmtree(T)
