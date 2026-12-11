@@ -180,6 +180,14 @@ main { min-height: 0; overflow: hidden; position: relative; }
 .grupo > h2::after { content: ""; flex: 1; border-top: 1px solid var(--linea); }
 .vacio { padding: var(--e6) 0; color: var(--gris); font: 400 1.1rem var(--f-etiqueta); }
 
+.fila-materia { display: grid; grid-template-columns: 1.6rem 1fr; gap: var(--e2); align-items: start; }
+.fila-materia > input { margin: 1.35rem 0 0; width: 1.1rem; height: 1.1rem; accent-color: var(--rojo); cursor: pointer; }
+.barra-sel {
+  position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--e3) var(--e5);
+  margin: 0 0 var(--e5); padding: var(--e2) var(--e3); background: var(--panel); border: 1px solid var(--linea);
+}
+.barra-sel .todo { margin: 0; }
+.barra-sel .nota { flex: 1; margin: 0; }
 .materia {
   display: grid; grid-template-columns: 3.2rem 1fr auto; gap: var(--e4); align-items: center;
   width: 100%; margin-bottom: var(--e4); padding: var(--e3) var(--e4) var(--e3) var(--e3);
@@ -217,7 +225,7 @@ main { min-height: 0; overflow: hidden; position: relative; }
 .seccion-t { margin: var(--e4) var(--e4) var(--e2); display: flex; justify-content: space-between; font: 400 .625rem var(--f-marca); letter-spacing: .14em; text-transform: uppercase; color: var(--marron); }
 .pistas { list-style: none; margin: 0; padding: 0 var(--e4); }
 .pista {
-  display: grid; grid-template-columns: 1.4rem 2rem 1fr auto; gap: var(--e2); align-items: baseline;
+  display: grid; grid-template-columns: 1.4rem 2rem 1fr auto auto; gap: var(--e2); align-items: baseline;
   padding: .35rem 0; border-bottom: 1px solid rgba(27,23,18,.18); font-size: .8125rem;
 }
 .pista .n { color: #6b604f; font-variant-numeric: tabular-nums; }
@@ -313,3 +321,35 @@ body.ocupado .carrete { animation: gira 1.6s linear infinite; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* visor y reproductor */
+.ver { padding: .1rem .45rem; font: 700 .5625rem/1.2 var(--f-dato); letter-spacing: .08em; cursor: pointer;
+  background: var(--tinta); color: var(--ambar); border: 1px solid var(--tinta); }
+.ver:hover, .ver:focus-visible { background: var(--marron); color: #fff6e6; }
+.pista .visto { color: #3c6b1f; }
+.seccion-t .reproducir { margin-left: auto; margin-right: var(--e3); }
+.seccion-t { align-items: center; }
+.modal-visor { width: 96vw; height: 92vh; max-height: none; grid-template-rows: auto 1fr; padding: var(--e3) var(--e4) var(--e4); }
+.visor-cabeza { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--e4); padding-bottom: var(--e3); }
+.visor-cabeza h2 { font-size: 1.25rem; line-height: 1.25; }
+.visor-botones { display: flex; gap: var(--e2); flex: none; }
+.visor-cuerpo { display: grid; grid-template-columns: 1fr 19rem; gap: var(--e3); min-height: 0; }
+.visor-cuerpo.sola { grid-template-columns: 1fr; }
+.visor-cuerpo.sola .visor-lista { display: none; }
+.visor-pantalla { min-height: 0; background: #0c0a07; border: var(--borde); display: grid; }
+.visor-pantalla video, .visor-pantalla iframe { width: 100%; height: 100%; border: 0; background: #0c0a07; min-height: 0; }
+.visor-pantalla iframe { background: #fffaf0; }
+.visor-pantalla .vacio { place-self: center; color: var(--crema-2); }
+.visor-lista { list-style: none; margin: 0; padding: 0; overflow: auto; border: var(--borde); background: #fffaf0; counter-reset: pieza; }
+.visor-lista button {
+  display: grid; grid-template-columns: 2rem 1fr auto; gap: var(--e2); width: 100%; padding: .45rem var(--e2);
+  text-align: left; background: none; border: 0; border-bottom: 1px solid rgba(27,23,18,.15); cursor: pointer;
+  font: 400 .875rem/1.3 var(--f-etiqueta); color: var(--tinta);
+}
+.visor-lista button:hover { background: #f3e8cc; }
+.visor-lista button[aria-current="true"] { background: var(--tinta); color: var(--ambar); }
+.visor-lista .n { font: 700 .6875rem var(--f-dato); color: #6b604f; padding-top: .15rem; font-variant-numeric: tabular-nums; }
+.visor-lista button[aria-current="true"] .n { color: var(--ambar); }
+.visor-lista .marca { font: 700 .5625rem var(--f-dato); letter-spacing: .08em; color: #3c6b1f; padding-top: .2rem; }
+.visor-lista button[aria-current="true"] .marca { color: var(--verde); }
+@media (max-width: 1100px) { .visor-cuerpo { grid-template-columns: 1fr 15rem; } }

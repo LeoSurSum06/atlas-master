@@ -7,17 +7,22 @@ import json
 import os
 import sys
 import threading
+import time
 from pathlib import Path
 
 import webview
 
 import actualizador
 import motor as M
+import visor
 from almacen import Config, Estado, instancia_unica
 from version import VERSION
 
 BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 UI = BASE / "ui"
+REVISAR_CADA_HORAS = 6
+SECCION_CARPETA = {k: carpeta for k, _, carpeta, _ in M.SECCIONES}
+SECCION_NOMBRE = {k: nombre for k, nombre, _, _ in M.SECCIONES}
 
 
 class Api:
@@ -32,6 +37,40 @@ class Api:
         self._lock = threading.Lock()
         self._nueva = None
         self._actualizando = False
+        self._visor = None
+        self._ultima_revision = time.time()
+
+    def _arrancar_servicios(self):
+        self._visor = visor.Visor(self._resolver)
+        threading.Thread(target=self._revision_periodica, name="periodica", daemon=True).start()
+
+    def _revision_periodica(self):
+        """Mientras la app está abierta, cada REVISAR_CADA_HORAS relee las materias y revisa las que
+        están en curso (sobre todo para encontrar grabaciones que UNIR publicó después)."""
+        while True:
+            time.sleep(60)
+            m = self._motor
+            if not m or m.ocupado or not m._q.empty():
+                continue
+            if time.time() - self._ultima_revision < REVISAR_CADA_HORAS * 3600:
+                continue
+            self._ultima_revision = time.time()
+            m.tarea("cursos")
+            m.tarea("revisar_en_curso")
+
+    def _resolver(self, cid: str, key: str):
+        """Para el visor: ruta del archivo descargado de una pieza, o None."""
+        if not (self._estado and self._perfil):
+            return None
+        with self._estado.lock:
+            cur = self._estado.datos.get("cursos", {}).get(str(cid))
+            item = (cur or {}).get("items", {}).get(key)
+            if not cur or not item or item.get("estado") not in ("descargado", "actualizado"):
+                return None
+            cur, item = dict(cur), dict(item)
+        return visor.resolver_archivo(self._perfil["carpeta"], cur, item,
+                                      SECCION_CARPETA.get(item.get("seccion"), ""),
+                                      M.carpeta_de, M.buscar_existente)
 
     # ---------- interno ----------
     def _emitir(self, tipo: str, **datos):
@@ -136,6 +175,7 @@ class Api:
         with self._lock:
             self._motor = M.Motor(self._perfil, self._estado, self._emitir)
         self._motor.tarea("arranque")
+        self._ultima_revision = time.time()
         return {"ok": True, "perfil": self._pub(p), "usuario": datos.get("usuario", ""),
                 "cursos": M.resumen_cursos(datos)}
 
@@ -205,6 +245,54 @@ class Api:
         if limpio:
             self._activo().tarea("descargar", limpio)
 
+    # ---------- visor ----------
+    def _pieza(self, cid: str, key: str, item: dict) -> dict:
+        return {"key": key, "titulo": item.get("titulo") or "", "url": self._visor.url(cid, key),
+                "tipo": "pdf" if (self._resolver(cid, key) or Path("x")).suffix.lower() == ".pdf" else "video",
+                "pos": float(item.get("pos") or 0), "visto": bool(item.get("reproducido"))}
+
+    def ver(self, cid, key):
+        """Una pieza suelta (PDF o video) para abrir en el visor."""
+        self._activo()
+        cid, key = str(int(cid)), str(key)[:300]
+        if not self._resolver(cid, key):
+            return {"ok": False, "error": "El archivo ya no está en tu carpeta. Revisa la materia para volver a grabarlo."}
+        item = self._estado.copia()["cursos"][cid]["items"][key]
+        return {"ok": True, "pieza": self._pieza(cid, key, item)}
+
+    def lista(self, cid, seccion):
+        """Lista de reproducción de una sección de video, en orden para estudiar."""
+        self._activo()
+        cid, seccion = str(int(cid)), str(seccion)
+        if seccion not in ("audiovisuales", "clases"):
+            return {"ok": False, "error": "Sección sin videos."}
+        cur = self._estado.copia()["cursos"].get(cid) or {}
+        items = [dict(it, key=k) for k, it in cur.get("items", {}).items() if it.get("seccion") == seccion]
+        piezas = [self._pieza(cid, it["key"], it) for it in M.orden_para_ver(seccion, items)
+                  if self._resolver(cid, it["key"])]
+        if not piezas:
+            return {"ok": False, "error": "Todavía no hay videos grabados en esta sección."}
+        return {"ok": True, "titulo": f"{cur.get('nombre_corto') or cur.get('nombre')} · {SECCION_NOMBRE[seccion]}",
+                "piezas": piezas}
+
+    def progreso(self, cid, key, pos, duracion):
+        """Guarda dónde va el video, para seguir desde ahí; a partir del 90 % cuenta como visto."""
+        if not self._estado:
+            return
+        try:
+            cid, key, pos, duracion = str(int(cid)), str(key)[:300], float(pos), float(duracion)
+        except (TypeError, ValueError):
+            return
+        with self._estado.lock:
+            item = self._estado.datos.get("cursos", {}).get(cid, {}).get("items", {}).get(key)
+            if not item:
+                return
+            visto = duracion > 0 and pos >= duracion * 0.9
+            item["pos"] = 0.0 if visto else round(max(pos, 0), 1)
+            if visto:
+                item["reproducido"] = True
+            self._estado.guardar()
+
     def detener(self):
         if self._motor:
             self._motor.cancelar()
@@ -242,10 +330,13 @@ def main():
         "ATLAS·MÁSTER", url=str(UI / "index.html"), js_api=api,
         width=1240, height=820, min_size=(1000, 660), background_color="#15120E")
     api._ventana = ventana
+    api._arrancar_servicios()
     try:
         webview.start(debug=os.environ.get("ATLAS_DEBUG") == "1", private_mode=True)
     finally:
         api._cerrar_motor()
+        if api._visor:
+            api._visor.cerrar()
         bloqueo.close()
 
 

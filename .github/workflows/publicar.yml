@@ -64,8 +64,9 @@ jobs:
 
       - name: Comprobar el código
         run: |
-          python -m py_compile app.py motor.py almacen.py actualizador.py version.py
+          python -m py_compile app.py motor.py visor.py almacen.py actualizador.py version.py
           python pruebas/prueba_motor.py
+          python pruebas/prueba_visor.py
 
       - name: Manuales (dentro de la app y en PDF)
         run: python herramientas/manuales.py --pdf salida

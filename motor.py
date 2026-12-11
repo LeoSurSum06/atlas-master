@@ -296,14 +296,23 @@ def detalle_curso(datos: dict, cid: str) -> dict | None:
         return None
     secciones = []
     for k, etq, carpeta, lado in SECCIONES:
-        items = [{"key": key, **{x: it.get(x) for x in ("titulo", "estado", "primera", "descargado", "orden")}}
-                 for key, it in c.get("items", {}).items() if it.get("seccion") == k]
-        items.sort(key=lambda x: (x.get("orden") is None, x.get("orden") or 0, x.get("titulo") or ""))
+        propias = [dict(it, key=key) for key, it in c.get("items", {}).items() if it.get("seccion") == k]
+        items = [{x: it.get(x) for x in ("key", "titulo", "estado", "primera", "descargado", "orden", "reproducido")}
+                 for it in orden_para_ver(k, propias)]
         secciones.append({"clave": k, "nombre": etq, "lado": lado, "items": items})
     return {"id": str(cid), "nombre": c.get("nombre_corto") or c.get("nombre"),
             "categoria": c.get("categoria", ""), "estado": c.get("estado"),
             "revisado": c.get("revisado"), "secciones": secciones,
             "cuentas": _cuentas(c.get("items", {}))}
+
+
+def orden_para_ver(seccion: str, items: list[dict]) -> list[dict]:
+    """Orden para estudiar: las clases por fecha y hora de la sesión (el nombre empieza por
+    AAAA-MM-DD HHMM); lo demás en el orden en que UNIR lo presenta en la materia."""
+    if seccion == "clases":
+        return sorted(items, key=lambda it: ((it.get("base") or "").startswith("sin-fecha"),
+                                             it.get("base") or "", it.get("orden") or 0))
+    return sorted(items, key=lambda it: (it.get("orden") is None, it.get("orden") or 0, it.get("titulo") or ""))
 
 
 def pendientes(datos: dict, ids: list[str], desde: str | None = None) -> list[dict]:

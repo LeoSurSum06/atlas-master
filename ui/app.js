@@ -31,7 +31,7 @@ const TAGS = { descargado: "EN ARCHIVO", pendiente: "PENDIENTE", actualizado: "A
 const S = {
   perfil: null, cursos: [], filtro: "en_curso", curso: null, detalle: null,
   ocupado: false, sesion: "?", novedades: [], selDetalle: new Set(), selModal: new Set(),
-  borrar: null,
+  borrar: null, selCursos: new Set(), visor: null,
 };
 
 const api = () => window.pywebview.api;
@@ -67,6 +67,7 @@ function ocupado(v) {
   for (const b of ["#bRevisarTodo", "#bRevisarCurso", "#bGrabarSel", "#bConectar", "#bDesconectar", "#bOtraCinta", "#bGrabarNov", "#bCambiarCarpeta"]) {
     const n = $(b); if (n) n.disabled = v;
   }
+  $("#bGrabarMaterias").disabled = v || !S.selCursos.size;
   if (!v) { aguja(0); $("#pletinaLinea").textContent = "EN ESPERA"; $("#pletinaDetalle").textContent = ""; actualizarSel(); }
 }
 function aguja(mbps) {
@@ -163,7 +164,11 @@ function pintarLista() {
 
   const cont = $("#listaCursos");
   cont.replaceChildren();
+  const ids = new Set(S.cursos.map((c) => c.id));
+  for (const id of [...S.selCursos]) if (!ids.has(id)) S.selCursos.delete(id);
   const lista = S.cursos.filter((c) => c.estado === S.filtro);
+  $("#barraSel").hidden = !lista.length;
+  pintarSelCursos(lista);
   if (!lista.length) {
     cont.append(el("p", { class: "vacio", text: S.cursos.length
       ? `No hay materias en «${ESTADOS[S.filtro]}».`
@@ -195,15 +200,37 @@ function pintarLista() {
               el("small", {}, el("span", { text: ab }), el("span", { text: `${s.descargados}/${s.total}` })), leds(s));
           }))
         : el("span", { class: "sin-revisar", text: "SIN REVISAR" });
-      sec.append(el("button", { class: "materia", style: `--i:${i++}`, onclick: () => abrirCurso(c.id) },
-        el("span", { class: "num", text: String(n + 1).padStart(2, "0") }),
-        el("span", {},
-          el("span", { class: "nom" }, c.nombre, pend ? el("span", { class: "chip-nuevo", text: `${pend} POR GRABAR` }) : null),
-          el("span", { class: "meta", style: "display:block", text: meta })),
-        medidores));
+      sec.append(el("div", { class: "fila-materia" },
+        el("input", { type: "checkbox", checked: S.selCursos.has(c.id), "aria-label": `Marcar ${c.nombre}`,
+          onchange: (e) => { e.target.checked ? S.selCursos.add(c.id) : S.selCursos.delete(c.id); pintarSelCursos(lista); } }),
+        el("button", { class: "materia", style: `--i:${i++}`, onclick: () => abrirCurso(c.id) },
+          el("span", { class: "num", text: String(n + 1).padStart(2, "0") }),
+          el("span", {},
+            el("span", { class: "nom" }, c.nombre, pend ? el("span", { class: "chip-nuevo", text: `${pend} POR GRABAR` }) : null),
+            el("span", { class: "meta", style: "display:block", text: meta })),
+          medidores)));
     });
     cont.append(sec);
   }
+}
+
+function pintarSelCursos(lista) {
+  const n = S.selCursos.size;
+  const aqui = lista.filter((c) => S.selCursos.has(c.id)).length;
+  $("#selTodas").checked = !!lista.length && aqui === lista.length;
+  $("#selTodas").indeterminate = aqui > 0 && aqui < lista.length;
+  $("#nSelCursos").textContent = n;
+  $("#bGrabarMaterias").disabled = S.ocupado || !n;
+  const otras = n - aqui;
+  $("#selCuenta").textContent = !n ? "Marca materias para revisarlas y grabar todo su material."
+    : `${n} ${n === 1 ? "materia marcada" : "materias marcadas"}${otras ? ` (${otras} en otras secciones)` : ""}. Antes de grabar verás la lista para confirmar.`;
+}
+function grabarMaterias() {
+  const ids = [...S.selCursos];
+  if (!ids.length) return;
+  S.selCursos.clear();
+  pintarLista();
+  api().revisar(ids);
 }
 
 /* ---------- detalle ---------- */
@@ -241,7 +268,11 @@ function pintarDetalle() {
   for (const s of d.secciones) {
     const cu = d.cuentas[s.clave];
     const caja = lados[s.lado];
+    const esVideo = s.clave === "audiovisuales" || s.clave === "clases";
+    const hayGrabados = s.items.some((it) => it.estado === "descargado" || it.estado === "actualizado");
     caja.append(el("p", { class: "seccion-t" }, el("span", { text: s.nombre }),
+      esVideo && hayGrabados ? el("button", { class: "ver reproducir", text: "▶ REPRODUCIR LISTA",
+        onclick: () => abrirLista(d.id, s.clave) }) : null,
       el("span", { text: `${cu.descargados}/${cu.total}` })));
     if (!s.items.length) {
       caja.append(el("p", { class: "vacio-sec", text: d.revisado ? "Nada en esta sección." : "Revisa la materia para ver su contenido." }));
@@ -256,8 +287,13 @@ function pintarDetalle() {
       ol.append(el("li", { class: "pista" },
         chk,
         el("span", { class: "n", text: String(n + 1).padStart(2, "0") }),
-        el("label", { class: "t", for: marcable ? id : null, text: it.titulo }),
-        el("span", { class: "tag " + it.estado, text: TAGS[it.estado] || it.estado })));
+        el("label", { class: "t", for: marcable ? id : null }, it.titulo,
+          it.reproducido ? el("span", { class: "visto", text: " ✓", title: "Ya lo viste" }) : null),
+        el("span", { class: "tag " + it.estado, text: TAGS[it.estado] || it.estado }),
+        it.estado === "descargado" || it.estado === "actualizado"
+          ? el("button", { class: "ver", text: esVideo ? "▶ VER" : "ABRIR", "aria-label": `Abrir ${it.titulo}`,
+              onclick: () => esVideo ? abrirLista(d.id, s.clave, it.key) : verPieza(d.id, it.key) })
+          : el("span")));
     });
     caja.append(ol);
   }
@@ -295,7 +331,11 @@ function mostrarNovedades(items, automatico) {
   lista.replaceChildren();
   let curso = null, sec = null;
   for (const it of items) {
-    if (it.curso !== curso) { curso = it.curso; sec = null; lista.append(el("h3", { text: curso })); }
+    if (it.curso !== curso) {
+      curso = it.curso; sec = null;
+      const n = items.filter((x) => x.curso === curso).length;
+      lista.append(el("h3", { text: `${curso} · ${n} ${n === 1 ? "pieza" : "piezas"}` }));
+    }
     if (it.seccion !== sec) {
       sec = it.seccion;
       lista.append(el("h4", { text: (SECC.find((s) => s[0] === sec) || [, , sec])[2] }));
@@ -319,6 +359,82 @@ function grabar(claves) {
   const pedidos = [...claves].map((k) => { const i = k.indexOf("|"); return { cid: k.slice(0, i), key: k.slice(i + 1) }; });
   if (!pedidos.length) return;
   api().descargar(pedidos);
+}
+
+/* ---------- visor y reproductor ---------- */
+async function verPieza(cid, key) {
+  const r = await api().ver(cid, key);
+  if (!r.ok) { alerta(r.error); return; }
+  abrirVisor({ cid, titulo: r.pieza.titulo, piezas: [r.pieza], sola: true }, 0);
+}
+async function abrirLista(cid, seccion, key) {
+  const r = await api().lista(cid, seccion);
+  if (!r.ok) { alerta(r.error); return; }
+  const i = Math.max(0, r.piezas.findIndex((p) => p.key === key));
+  abrirVisor({ cid, titulo: r.titulo, piezas: r.piezas, sola: false }, i);
+}
+function abrirVisor(v, i) {
+  S.visor = { ...v, i: -1, ultimo: 0 };
+  $("#visorEtq").textContent = v.sola ? "VISOR" : `REPRODUCTOR · ${v.titulo}`.toUpperCase();
+  $(".visor-cuerpo").classList.toggle("sola", v.sola);
+  const ol = $("#visorLista");
+  ol.replaceChildren(...v.piezas.map((p, n) => el("li", {},
+    el("button", { onclick: () => ponerPieza(n) },
+      el("span", { class: "n", text: String(n + 1).padStart(2, "0") }),
+      el("span", { text: p.titulo }),
+      el("span", { class: "marca", text: p.visto ? "VISTO" : "" })))));
+  $("#vVisor").hidden = false;
+  ponerPieza(i);
+}
+function guardarAvance(final) {
+  const v = S.visor; if (!v || v.i < 0) return;
+  const vid = $("#visorPantalla video"); if (!vid || !vid.duration) return;
+  const p = v.piezas[v.i];
+  const pos = final ? vid.duration : vid.currentTime;
+  p.pos = final ? 0 : pos;
+  if (final || pos >= vid.duration * 0.9) {
+    p.visto = true;
+    const m = $$("#visorLista .marca")[v.i]; if (m) m.textContent = "VISTO";
+  }
+  api().progreso(v.cid, p.key, pos, vid.duration);
+}
+function ponerPieza(i) {
+  const v = S.visor;
+  if (!v || i < 0 || i >= v.piezas.length) return;
+  guardarAvance(false);
+  v.i = i;
+  const p = v.piezas[i];
+  $("#visorTitulo").textContent = p.titulo;
+  $$("#visorLista button").forEach((b, n) => b.setAttribute("aria-current", String(n === i)));
+  const b = $$("#visorLista button")[i]; if (b) b.scrollIntoView({ block: "nearest" });
+  $("#bVisorAnt").disabled = i === 0;
+  $("#bVisorSig").disabled = i === v.piezas.length - 1;
+  $("#bVisorAnt").hidden = $("#bVisorSig").hidden = v.sola;
+  const pant = $("#visorPantalla");
+  if (p.tipo === "pdf") {
+    pant.replaceChildren(el("iframe", { src: p.url, title: p.titulo }));
+    return;
+  }
+  const vid = el("video", { src: p.url, controls: true, autoplay: true, preload: "metadata" });
+  vid.addEventListener("loadedmetadata", () => {
+    if (p.pos > 5 && p.pos < vid.duration - 10) vid.currentTime = p.pos;
+  });
+  vid.addEventListener("timeupdate", () => {
+    if (Date.now() - v.ultimo > 15000) { v.ultimo = Date.now(); guardarAvance(false); }
+  });
+  vid.addEventListener("pause", () => guardarAvance(false));
+  vid.addEventListener("ended", () => { guardarAvance(true); if (v.i < v.piezas.length - 1) ponerPieza(v.i + 1); });
+  vid.addEventListener("error", () => {
+    pant.replaceChildren(el("p", { class: "vacio", text: "No se pudo reproducir este archivo. Si lo moviste o borraste, revisa la materia para grabarlo otra vez." }));
+  });
+  pant.replaceChildren(vid);
+}
+function cerrarVisor() {
+  guardarAvance(false);
+  $("#visorPantalla").replaceChildren();
+  $("#vVisor").hidden = true;
+  S.visor = null;
+  refrescarDetalle();
 }
 
 /* ---------- versión nueva y manual ---------- */
@@ -435,6 +551,14 @@ function conectarBotones() {
   $("#bGrabarSel").addEventListener("click", () => grabar(new Set([...S.selDetalle].map((k) => S.curso + "|" + k))));
   $("#bCarpetaCurso").addEventListener("click", () => api().abrir_carpeta(S.curso));
   $("#bDetener").addEventListener("click", () => { api().detener(); vfd("DETENIENDO…"); });
+  $("#bGrabarMaterias").addEventListener("click", grabarMaterias);
+  $("#selTodas").addEventListener("change", (e) => {
+    for (const c of S.cursos.filter((c) => c.estado === S.filtro)) e.target.checked ? S.selCursos.add(c.id) : S.selCursos.delete(c.id);
+    pintarLista();
+  });
+  $("#bCerrarVisor").addEventListener("click", cerrarVisor);
+  $("#bVisorAnt").addEventListener("click", () => ponerPieza(S.visor.i - 1));
+  $("#bVisorSig").addEventListener("click", () => ponerPieza(S.visor.i + 1));
   $("#bAhoraNo").addEventListener("click", cerrarModal);
   $("#bGrabarNov").addEventListener("click", () => { cerrarModal(); grabar(S.selModal); });
   $("#mTodo").addEventListener("change", (e) => {
@@ -462,7 +586,8 @@ function conectarBotones() {
   $("#bBuscarVersion").addEventListener("click", () => { $("#aVersionEstado").textContent = "Consultando…"; buscarVersion(true); });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
-    if (!$("#vManual").hidden) $("#vManual").hidden = true;
+    if (!$("#vVisor").hidden) cerrarVisor();
+    else if (!$("#vManual").hidden) $("#vManual").hidden = true;
     else if (!$("#vVersion").hidden) { if (!$("#bVersionLuego").disabled) $("#vVersion").hidden = true; }
     else if (!$("#modal").hidden) cerrarModal();
     else if (!$("#ajustes").hidden) $("#ajustes").hidden = true;

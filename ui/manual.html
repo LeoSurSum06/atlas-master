@@ -117,6 +117,7 @@ code { font-family: inherit; background: var(--crema); padding: 0 .25rem; }
 </tbody>
 </table>
 <p>Cada medidor muestra descargadas sobre total, por ejemplo 9/16, y una fila de luces que se llena con el avance. SIN REVISAR significa que la app todavía no ha mirado esa materia. Para revisarla, entra en ella y haz clic en Revisar esta materia.</p>
+<p>Cada etiqueta tiene una casilla a la izquierda. Marca las materias que quieras, en cualquiera de las tres teclas del selector, y haz clic en Revisar y grabar, en la barra de arriba. La app revisa esas materias y abre la ventana Cinta nueva con todo lo que falta de cada una, con el número de piezas por materia, para que confirmes antes de descargar. Marcar todas las de esta sección marca o desmarca de una vez las materias de la tecla que estás viendo.</p>
 <p>Abajo está la pletina. Los carretes giran mientras la app trabaja, la aguja marca la velocidad de descarga en MB/s y el texto dice qué pieza está grabando y cuántos MB lleva. Detener para el trabajo en pocos segundos y descarta lo que esperaba en cola. Si el campus no responde, la app cierra su Edge a los 20 segundos para quedar libre.</p>
 <h2>Revisar y grabar material nuevo</h2>
 <p>Al abrirse, la app revisa sola todas las materias en curso. Si apareció material nuevo o UNIR actualizó algo, abre la ventana Cinta nueva con la lista agrupada por materia y sección. Lo que ya estaba pendiente de antes no interrumpe: el visor dice cuántas piezas esperan y las encuentras dentro de cada materia. En la ventana, cada pieza puede llevar una etiqueta:</p>
@@ -127,6 +128,7 @@ code { font-family: inherit; background: var(--crema); padding: 0 .25rem; }
 </ul>
 <p>Todo viene marcado. Desmarca lo que no quieras bajar ahora y haz clic en Grabar. Ahora no cierra la ventana sin descargar nada, y lo pendiente sigue esperando dentro de cada materia.</p>
 <p>Mientras graba puedes mirar otras materias. Al terminar, un aviso dice cuántas piezas quedaron grabadas y cuántas fallaron, si alguna falló.</p>
+<p>Mientras la app está abierta, cada 6 horas vuelve a revisar sola las materias en curso, sin interrumpir si está grabando. Así encuentra las grabaciones de clase que UNIR publica días después de la sesión.</p>
 <p>Para revisar a mano usa Revisar en curso, que antes vuelve a leer la lista de materias del campus, o Revisar esta materia dentro de una materia. Con esta última puedes revisar también las materias por cursar o cursadas, que la revisión automática no incluye. La revisión abre cada sección del campus, así que con varias materias tarda unos minutos. La revisión automática genera el PDF de la programación semanal como mucho una vez al día; la revisión a mano lo genera siempre.</p>
 <p>Si borras de tu carpeta un archivo ya descargado, la siguiente revisión lo vuelve a ofrecer como pendiente. Lo que UNIR retira del campus antes de que lo descargues deja de aparecer.</p>
 <h2>Dentro de una materia</h2>
@@ -153,21 +155,27 @@ code { font-family: inherit; background: var(--crema); padding: 0 .25rem; }
 </tr>
 <tr>
 <td>SIN GRABACIÓN</td>
-<td>La clase todavía no tiene grabación disponible</td>
+<td>UNIR todavía no publicó la grabación de esa clase</td>
 </tr>
 </tbody>
 </table>
-<p>Las piezas pendientes y actualizadas traen una casilla, marcada desde el principio. Grabar selección descarga las marcadas, Revisar esta materia busca novedades solo en ella, Abrir carpeta abre su carpeta en el Explorador y Volver regresa a la lista.</p>
+<p>Las piezas pendientes y actualizadas traen una casilla, marcada desde el principio. Grabar selección descarga las marcadas, Revisar esta materia busca novedades solo en ella, Abrir carpeta abre su carpeta en el Explorador y Volver regresa a la lista. Las clases aparecen en orden de fecha, de la primera sesión a la última.</p>
+<p>Una clase SIN GRABACIÓN se vuelve a consultar en cada revisión de su materia: al abrir la app y cada 6 horas si la materia está en curso, o cuando haces clic en Revisar esta materia. Cuando UNIR publica la grabación, pasa a PENDIENTE y aparece en la ventana Cinta nueva. Una descarga que falla queda PENDIENTE y se reintenta cuando la grabas otra vez.</p>
+<h2>Ver el material sin salir de la app</h2>
+<p>Cada pieza que ya está en archivo tiene un botón a la derecha. ABRIR muestra el PDF de la programación semanal o del temario dentro de la app, con su propia barra para pasar páginas, buscar, ampliar e imprimir. ▶ VER abre un video en el reproductor.</p>
+<p>En los Recursos audiovisuales y en las Clases, ▶ REPRODUCIR LISTA abre el reproductor con todos los videos grabados de esa sección. Las clases van en orden de fecha; los recursos audiovisuales, en el orden en que UNIR los presenta en la materia. A la derecha está la lista: haz clic en un título para saltar a él, o usa ◂◂ y ▸▸. Al terminar un video empieza el siguiente.</p>
+<p>La app recuerda por dónde ibas en cada video y sigue desde ahí la próxima vez. Cuando ves al menos el 90 %, el video queda marcado como VISTO en la lista y con ✓ dentro de la materia. Cerrar o la tecla Esc cierran el reproductor.</p>
+<p>Los archivos se leen desde tu carpeta a través de un servidor interno que solo atiende a la ventana de la app, en este PC, con una clave que cambia cada vez que la abres. Nada sale a internet.</p>
 <h2>Ajustes y varias cuentas</h2>
 <p>La tecla Ajustes abre un panel con estas opciones:</p>
 <ul>
 <li>Cambiar carpeta: lo nuevo se guarda en la carpeta nueva. Lo que ya descargaste se queda en la anterior y la app lo vuelve a ofrecer como pendiente. Para conservar el avance, mueve primero las carpetas de tus materias a la nueva ubicación. No se puede cambiar mientras la app graba.</li>
 <li>Mostrar Edge mientras trabaja: deja ver la ventana del navegador mientras revisa y descarga. Sirve cuando algo falla.</li>
 <li>Cerrar sesión de UNIR: borra la sesión guardada en este PC. La próxima vez tendrás que conectar de nuevo.</li>
-<li>Cambiar de cinta: vuelve a la pantalla de cintas.</li>
+<li>Cambiar de cinta: cierra la cinta en uso y vuelve a la pantalla de cintas, donde eliges otra o creas una nueva. No borra nada.</li>
 <li>Versión: muestra la versión instalada. Buscar actualizaciones consulta si hay una más nueva.</li>
 </ul>
-<p>Varias personas pueden usar la app en el mismo PC. Cada una crea su cinta con su cuenta y su carpeta. Con una sola cinta la app entra directo; con varias pregunta cuál usar. Quitar, en la pantalla de cintas, borra la cinta y su sesión pero no los archivos. Pide dos clics para evitar accidentes.</p>
+<p>Una cinta es un perfil: una cuenta de UNIR con su carpeta de descargas, su sesión guardada y su historial de lo que ya grabó. Varias personas pueden usar la app en el mismo PC, y una misma persona puede tener dos cintas si estudia con dos cuentas. Cada una crea su cinta con su cuenta y su carpeta. Con una sola cinta la app entra directo; con varias pregunta cuál usar. Quitar, en la pantalla de cintas, borra la cinta y su sesión pero no los archivos. Pide dos clics para evitar accidentes.</p>
 <p>En otro PC instalas la app, creas tu cinta y conectas tu cuenta. Si eliges una carpeta que ya tiene material, por ejemplo una que OneDrive sincroniza, la app reconoce lo que ya está y no lo descarga otra vez.</p>
 <h2>Actualizaciones</h2>
 <p>Cada vez que la abres, la app consulta si hay una versión nueva. Si la hay, aparece la ventana Versión nueva con lo que cambió. Actualizar descarga el instalador, comprueba su huella SHA-256 y lo ejecuta: la app se cierra y vuelve a abrirse en unos segundos con tus cintas, tu sesión y tu material intactos. Más tarde cierra el aviso hasta la próxima vez que abras la app. Si estás grabando, termina o detén la grabación antes de actualizar.</p>
@@ -254,6 +262,14 @@ code { font-family: inherit; background: var(--crema); padding: 0 .25rem; }
 <tr>
 <td>Aviso: una sección no respondió</td>
 <td>La app espera hasta 3 minutos sin recibir datos, corta esa sección y sigue con las demás. Vuelve a revisar la materia más tarde; si se repite siempre en la misma sección, envía el texto del aviso a quien te pasó la app</td>
+</tr>
+<tr>
+<td>Una clase sigue SIN GRABACIÓN</td>
+<td>UNIR publica algunas grabaciones días después de la sesión. La app la consulta en cada revisión; si en el campus ya se ve y aquí no, haz clic en Revisar esta materia</td>
+</tr>
+<tr>
+<td>El reproductor dice que no pudo reproducir el archivo</td>
+<td>El archivo se movió o se borró de tu carpeta. Revisa la materia: volverá a salir como pendiente</td>
 </tr>
 <tr>
 <td>La revisión tarda varios minutos</td>

@@ -96,6 +96,11 @@
       </div>
 
       <div id="vLista" class="vista">
+        <div class="barra-sel" id="barraSel" hidden>
+          <label class="todo"><input type="checkbox" id="selTodas"> Marcar todas las de esta sección</label>
+          <span class="nota" id="selCuenta"></span>
+          <button class="tecla tecla-rec" id="bGrabarMaterias" disabled><span aria-hidden="true">●</span> Revisar y grabar <b id="nSelCursos">0</b></button>
+        </div>
         <div id="listaCursos" class="lista-cursos"></div>
       </div>
 
@@ -165,6 +170,27 @@
         <button class="tecla" id="bVerPagina">Ver en GitHub</button>
         <button class="tecla" id="bVersionLuego">Más tarde</button>
         <button class="tecla tecla-rec" id="bActualizar"><span aria-hidden="true">●</span> Actualizar</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Visor y reproductor -->
+  <div class="velo" id="vVisor" hidden>
+    <section class="modal modal-visor" role="dialog" aria-modal="true" aria-labelledby="visorTitulo">
+      <div class="visor-cabeza">
+        <div>
+          <p class="etq" id="visorEtq">VISOR</p>
+          <h2 id="visorTitulo"></h2>
+        </div>
+        <div class="visor-botones">
+          <button class="tecla" id="bVisorAnt" aria-label="Pieza anterior">◂◂</button>
+          <button class="tecla" id="bVisorSig" aria-label="Pieza siguiente">▸▸</button>
+          <button class="tecla" id="bCerrarVisor">Cerrar</button>
+        </div>
+      </div>
+      <div class="visor-cuerpo">
+        <div class="visor-pantalla" id="visorPantalla"></div>
+        <ol class="visor-lista" id="visorLista" aria-label="Lista de reproducción"></ol>
       </div>
     </section>
   </div>
