@@ -286,3 +286,18 @@ assert [x for x in M.detalle_curso(m.estado.copia(), "14428")["secciones"] for y
 
 print("todas las pruebas pasaron")
 shutil.rmtree(T)
+
+# Las llamadas internas a Playwright (_impl_obj) deben cuadrar con la versión instalada:
+# en la 1.66 esos métodos dejaron de tener valores por defecto y la app falló al cerrar Edge.
+import inspect as _insp
+from playwright._impl.browser_context import BrowserContext as _BC
+from playwright._impl.page import Page as _PG
+from playwright._impl.download import Download as _DL
+_insp.signature(_BC.close).bind(None, None)
+_insp.signature(_BC.cookies).bind(None, None)
+_insp.signature(_BC.add_cookies).bind(None, [])
+_insp.signature(_PG.close).bind(None, None, None)
+_insp.signature(_PG.evaluate).bind(None, "1", None)
+_insp.signature(_DL.failure).bind(None)
+_insp.signature(_DL.path).bind(None)
+print("firmas internas de Playwright: ok")

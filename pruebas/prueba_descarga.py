@@ -59,6 +59,6 @@ with sync_playwright() as pw:
     except RuntimeError as e:
         print("evaluate acotado:", e, round(time.time() - t0, 1), "s")
     print("la página sigue viva:", m._eval("() => 1 + 1"))
-    print("cookies:", type(m._acotar(m._ctx._impl_obj.cookies(), 5)).__name__)
+    print("cookies:", type(m._acotar(m._ctx._impl_obj.cookies(None), 5)).__name__)
     m._cerrar_ctx(); print("contexto cerrado:", m._ctx is None)
 srv.shutdown()

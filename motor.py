@@ -498,7 +498,7 @@ class Motor:
     def _cerrar_pagina(self, p):
         try:
             if p is not self.page and not p.is_closed():
-                self._acotar(p._impl_obj.close(), 8)
+                self._acotar(p._impl_obj.close(None, None), 8)
         except Exception:
             pass
 
@@ -507,7 +507,7 @@ class Motor:
         if self._ctx is None:
             return
         try:
-            cookies = [c for c in self._acotar(self._ctx._impl_obj.cookies(), 15)
+            cookies = [c for c in self._acotar(self._ctx._impl_obj.cookies(None), 15)
                        if any(d in c.get("domain", "") for d in ("unir.net", "microsoftonline.com", "live.com"))]
             if cookies:
                 guardar_secreto(self.archivo_sesion, cookies)
@@ -533,7 +533,7 @@ class Motor:
         if self._ctx is not None:
             self._guardar_sesion()
             try:
-                self._acotar(self._ctx._impl_obj.close(), 20)
+                self._acotar(self._ctx._impl_obj.close(None), 20)
             except Exception:
                 matar_navegador(self.perfil.get("id", ""))
         self._ctx = self.page = None
@@ -579,7 +579,7 @@ class Motor:
             ua = self._eval("navigator.userAgent", segundos=20) or ""
             self._ua = ua.replace("HeadlessChrome", "Chrome").replace("HeadlessEdg", "Edg")
             if self._ua != ua:
-                self._acotar(self._ctx._impl_obj.close(), 20)
+                self._acotar(self._ctx._impl_obj.close(None), 20)
                 opciones["user_agent"] = self._ua
                 self._ctx = lanzar(str(self.dir_nav), **opciones)
         self._restaurar_sesion()

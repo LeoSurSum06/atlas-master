@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: "22"
       - name: Dependencias para las pruebas
-        run: python -m pip install playwright pypdf markdown
+        run: python -m pip install playwright==1.66.0 pypdf markdown
       - name: Compilar y probar
         run: |
           python -m py_compile app.py motor.py visor.py almacen.py actualizador.py version.py herramientas/manuales.py
