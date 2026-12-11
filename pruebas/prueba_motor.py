@@ -229,5 +229,15 @@ av = [e for e in mc.ev if e[0] == "aviso"]
 assert av and "HTTP 403" in av[0][1]["mensaje"] and "13" in est2.datos["cursos"]
 assert [e for e in mc.ev if e[0] == "cursos"]
 
+# 10 una sección trabada no detiene la revisión de las demás
+eventos.clear()
+def trabado(s, cid, url): raise RuntimeError("UNIR dejó de enviar el archivo")
+Mfalso._listar_programacion = trabado
+m.llamadas.clear()
+m._t_escanear(["14428"], False)
+assert m.llamadas == ["temario", "audiovisuales", "clases"], m.llamadas
+assert any(e[0] == "aviso" and "Programación semanal no respondió" in e[1]["mensaje"] for e in eventos)
+assert [e for e in eventos if e[0] == "novedades"]
+
 print("todas las pruebas pasaron")
 shutil.rmtree(T)

@@ -126,6 +126,7 @@ El material del campus pertenece a UNIR y a sus docentes. Úsalo para estudiar y
 | A una materia le falta una sección | La app solo encuentra las secciones que el menú de la materia nombra Programación semanal, Temario, Recursos audiovisuales y Clases |
 | No aparece ninguna materia | Haz clic en Revisar en curso, que vuelve a leer la lista del campus. Si el aviso rojo sigue, activa Mostrar Edge mientras trabaja en Ajustes y repite. La app guarda un registro sin datos personales en %LOCALAPPDATA%\AtlasMaster\perfiles, archivo registro.log, que sirve para diagnosticar |
 | Aparece un botón de Edge en la barra de tareas mientras la app trabaja | Es normal en algunos equipos: si el campus rechaza el Edge invisible, la app usa uno con la ventana fuera de la pantalla. Se cierra solo al terminar |
+| Aviso: una sección no respondió | La app espera hasta 3 minutos sin recibir datos, corta esa sección y sigue con las demás. Vuelve a revisar la materia más tarde; si se repite siempre en la misma sección, envía el texto del aviso a quien te pasó la app |
 | La revisión tarda varios minutos | Es normal con muchas materias: la app abre cada sección del campus |
 | La actualización dice que la huella no coincide | La descarga llegó dañada. Vuelve a intentarlo; si se repite, descarga el instalador desde la página de GitHub |
 

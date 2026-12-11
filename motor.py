@@ -4,6 +4,7 @@ Playwright solo admite un hilo, así que todo el trabajo con el navegador pasa p
 una cola que atiende un único hilo ("motor"). La interfaz recibe avisos por `emitir`.
 """
 
+import asyncio
 import hashlib
 import os
 import queue
@@ -35,6 +36,7 @@ MESES = {"ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6, "jul": 7,
 MAX_RUTA = 250          # Windows corta en 260 caracteres; se deja margen para .part
 PROG_CADA_HORAS = 20    # la revisión automática regenera la programación como mucho una vez al día
 VIDEO_MAX_MEMORIA = 400 * 1_048_576
+DESCARGA_SIN_AVANCE = 180  # segundos sin recibir datos antes de dar una descarga por perdida
 IGNORAR_CLASE = re.compile(r"^(Duración|Impartidor|He visto|No has|Has asistido|Ver grabación|Descarga)")
 
 
@@ -743,7 +745,17 @@ class Motor:
             if k == "programacion" and automatico and self._prog_reciente(cur):
                 continue
             self.emitir("estado", texto=f"REVISANDO {etq.upper()}")
-            encontrados = getattr(self, "_listar_" + k)(cid, url)
+            t0 = time.time()
+            try:
+                encontrados = getattr(self, "_listar_" + k)(cid, url)
+            except (SesionVencida, Cancelado):
+                raise
+            except Exception as e:  # una sección trabada no impide revisar las demás
+                self._log(f"curso {cid}, {etq}: {type(e).__name__}: {str(e).splitlines()[0][:200] if str(e) else ''}")
+                self.emitir("aviso", mensaje=f"{cur.get('nombre_corto') or cid}: {etq} no respondió "
+                                             f"({self._texto_error(e)}). Se revisó lo demás.")
+                continue
+            self._log(f"curso {cid}, {etq}: {len(encontrados)} elementos en {time.time() - t0:.0f} s")
             carpeta = raiz / carp
             with self.estado.lock:
                 items = cur.setdefault("items", {})
@@ -883,6 +895,43 @@ class Motor:
         return out
 
     # ---- descargas
+    def _bytes_temporales(self) -> int:
+        total = 0
+        try:
+            for f in self.dir_tmp.iterdir():
+                if f.is_file() and not f.name.startswith(("dl_", "prog_")):
+                    total += f.stat().st_size
+        except OSError:
+            pass
+        return total
+
+    def _esperar_descarga(self, d) -> str:
+        """Download.path() de Playwright espera sin límite. Aquí se espera por partes: se corta
+        si se pulsa Detener o si pasan DESCARGA_SIN_AVANCE segundos sin que lleguen datos."""
+        impl = d._impl_obj
+        tarea = impl._loop.create_task(impl.path())
+        tam, t_avance = -1, time.time()
+        try:
+            while not tarea.done():
+                if self._cancel.is_set():
+                    raise Cancelado()
+                ahora_tam = self._bytes_temporales()
+                if ahora_tam != tam:
+                    tam, t_avance = ahora_tam, time.time()
+                elif time.time() - t_avance > DESCARGA_SIN_AVANCE:
+                    self._log(f"descarga sin avance por {DESCARGA_SIN_AVANCE} s ({tam} bytes)")
+                    raise RuntimeError("UNIR dejó de enviar el archivo")
+                self.page.wait_for_timeout(500)  # deja correr a Playwright mientras se espera
+            return str(tarea.result())
+        except BaseException:
+            if not tarea.done():
+                tarea.cancel()
+                try:
+                    d.cancel()
+                except Exception:
+                    pass
+            raise
+
     def _clic_descarga(self, accion, espera: int, ext_defecto: str, progreso=None) -> Path | None:
         """Hace clic y devuelve el archivo descargado (en la carpeta temporal), venga en esta pestaña o en otra."""
         descargas, nuevas = [], []
@@ -913,7 +962,7 @@ class Motor:
                 ext = Path(d.suggested_filename or "").suffix or ext_defecto
                 vigia = Vigia(self.dir_tmp, progreso) if progreso else None
                 try:
-                    origen = d.path()
+                    origen = self._esperar_descarga(d)
                 finally:
                     if vigia:
                         vigia.parar()
