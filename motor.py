@@ -36,6 +36,7 @@ MESES = {"ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6, "jul": 7,
 MAX_RUTA = 250          # Windows corta en 260 caracteres; se deja margen para .part
 PROG_CADA_HORAS = 20    # la revisión automática regenera la programación como mucho una vez al día
 VIDEO_MAX_MEMORIA = 400 * 1_048_576
+VIGILANTE_DETENER = 20    # segundos que se espera a Detener antes de cerrar Edge a la fuerza
 DESCARGA_SIN_AVANCE = 180  # segundos sin recibir datos antes de dar una descarga por perdida
 IGNORAR_CLASE = re.compile(r"^(Duración|Impartidor|He visto|No has|Has asistido|Ver grabación|Descarga)")
 
@@ -71,6 +72,22 @@ JS_CLASIFICACION = r"""async () => {
 }"""
 
 
+JS_USUARIO = r"""async () => {
+    try {
+        const r = await fetch(M.cfg.wwwroot + '/lib/ajax/service.php?sesskey=' + encodeURIComponent(M.cfg.sesskey)
+            + '&info=core_webservice_get_site_info', {method: 'POST', credentials: 'same-origin',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify([{index: 0, methodname: 'core_webservice_get_site_info', args: {}}])});
+        const j = await r.json();
+        if (j[0] && !j[0].error && j[0].data.fullname) return j[0].data.fullname;
+    } catch (e) {}
+    const e = document.querySelector('.usermenu .usertext, .userbutton .usertext, #usernavigation .usertext');
+    if (e && e.textContent.trim()) return e.textContent.trim();
+    const i = document.querySelector('#user-menu-toggle .userinitials, #user-menu-toggle img');
+    return i ? (i.getAttribute('title') || i.getAttribute('aria-label') || i.getAttribute('alt') || '').trim() : '';
+}"""
+
+
 def clasificar_por_fechas(cursos: list[dict], ahora_s: float) -> dict:
     """Reparte las materias en curso, por cursar y cursadas según sus fechas de Moodle."""
     out = {"inprogress": [], "future": [], "past": []}
@@ -83,6 +100,23 @@ def clasificar_por_fechas(cursos: list[dict], ahora_s: float) -> dict:
         else:
             out["inprogress"].append(c)
     return out
+
+
+def matar_navegador(perfil_id: str) -> None:
+    """Cierra a la fuerza el Edge de un perfil (solo Windows). Se usa cuando Edge deja de
+    responder o quedó abierto de una sesión anterior y bloquea la carpeta del perfil."""
+    if os.name != "nt" or not re.fullmatch(r"[0-9a-f]{12}", perfil_id or ""):
+        return
+    import subprocess
+    filtro = f"*\\perfiles\\{perfil_id}\\navegador*"
+    orden = ("Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | "
+             f"Where-Object {{ $_.CommandLine -like '{filtro}' }} | "
+             "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }")
+    try:
+        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", orden],
+                       timeout=30, capture_output=True, creationflags=0x08000000)
+    except Exception:
+        pass
 
 
 class SesionVencida(Exception):
@@ -331,20 +365,57 @@ class Motor:
         self._cont = {}
         self.ocupado = False
         self.archivo_sesion = estado.dir / "sesion.bin"
+        self._paso, self._t_paso, self._t_cancel = "inicio", time.time(), 0.0
         self._hilo = threading.Thread(target=self._bucle, name="motor", daemon=True)
         self._hilo.start()
+        threading.Thread(target=self._vigilante, name="vigilante", daemon=True).start()
+
+    def _vigilante(self):
+        """Si se pulsa Detener y el motor no responde en 20 s, cierra Edge a la fuerza: así toda
+        espera del navegador termina con error y el motor queda libre. También deja constancia
+        en el registro cuando un paso lleva más de dos minutos."""
+        avisado = ""
+        while self._hilo.is_alive():
+            time.sleep(1)
+            if not self.ocupado:
+                self._t_cancel = 0.0
+                continue
+            if self._cancel.is_set():
+                if not self._t_cancel:
+                    self._t_cancel = time.time()
+                elif time.time() - self._t_cancel > VIGILANTE_DETENER:
+                    self._log(f"Detener sin respuesta en «{self._paso}»: se cierra Edge a la fuerza")
+                    matar_navegador(self.perfil.get("id", ""))
+                    self._t_cancel = time.time() + 40  # no repetir enseguida
+            if time.time() - self._t_paso > 120 and avisado != self._paso:
+                avisado = self._paso
+                self._log(f"sigue esperando en «{self._paso}» desde hace {time.time() - self._t_paso:.0f} s")
 
     # ---- control desde la interfaz
     def tarea(self, nombre: str, *args):
         self._q.put((nombre, args))
 
     def cancelar(self):
+        """Detiene lo que está en curso y descarta lo que esperaba en la cola."""
         self._cancel.set()
+        cerrar = False
+        while True:
+            try:
+                job = self._q.get_nowait()
+            except queue.Empty:
+                break
+            cerrar = cerrar or job is None
+        if cerrar:
+            self._q.put(None)
 
-    def cerrar(self, espera: float = 8):
+    def cerrar(self, espera: float = 8) -> bool:
         self._cancel.set()
         self._q.put(None)
         self._hilo.join(espera)
+        if self._hilo.is_alive():  # Edge no respondió: se cierra a la fuerza
+            matar_navegador(self.perfil.get("id", ""))
+            self._hilo.join(5)
+        return not self._hilo.is_alive()
 
     # ---- bucle
     def _bucle(self):
@@ -368,7 +439,11 @@ class Motor:
                     except Cancelado:
                         self.emitir("aviso", mensaje="Detenido.")
                     except Exception as e:
-                        self.emitir("error", mensaje=self._texto_error(e))
+                        if self._cancel.is_set():
+                            self.emitir("aviso", mensaje="Detenido.")
+                        else:
+                            self._log(f"error en {nombre}: {type(e).__name__}: {str(e).splitlines()[0][:200] if str(e) else ''}")
+                            self.emitir("error", mensaje=self._texto_error(e))
                     finally:
                         self.ocupado = False
                         self.emitir("ocupado", valor=False)
@@ -390,12 +465,31 @@ class Motor:
             raise Cancelado()
 
     # ---- navegador
+    def _acotar(self, coro, segundos: float):
+        """Ejecuta una operación de Playwright con límite de tiempo. Varias (cerrar una pestaña,
+        evaluar JavaScript, leer cookies) no tienen límite propio y pueden quedarse esperando."""
+        anfitrion = self._ctx if self._ctx is not None else self.page
+        try:
+            return anfitrion._sync(asyncio.wait_for(coro, segundos))
+        except asyncio.TimeoutError:
+            raise RuntimeError("el navegador no respondió a tiempo") from None
+
+    def _eval(self, js: str, arg=None, segundos: float = 45):
+        return self._acotar(self.page._impl_obj.evaluate(js, arg), segundos)
+
+    def _cerrar_pagina(self, p):
+        try:
+            if p is not self.page and not p.is_closed():
+                self._acotar(p._impl_obj.close(), 8)
+        except Exception:
+            pass
+
     def _guardar_sesion(self):
         """Edge no conserva las cookies de sesión al cerrarse; se guardan cifradas para la próxima vez."""
         if self._ctx is None:
             return
         try:
-            cookies = [c for c in self._ctx.cookies()
+            cookies = [c for c in self._acotar(self._ctx._impl_obj.cookies(), 15)
                        if any(d in c.get("domain", "") for d in ("unir.net", "microsoftonline.com", "live.com"))]
             if cookies:
                 guardar_secreto(self.archivo_sesion, cookies)
@@ -413,7 +507,7 @@ class Motor:
                     and (c.get("expires", -1) in (-1, None) or c.get("expires", 0) > ahora_s)]
         try:
             if vigentes:
-                self._ctx.add_cookies(vigentes)
+                self._acotar(self._ctx._impl_obj.add_cookies(vigentes), 15)
         except Exception:
             pass
 
@@ -421,9 +515,9 @@ class Motor:
         if self._ctx is not None:
             self._guardar_sesion()
             try:
-                self._ctx.close()
+                self._acotar(self._ctx._impl_obj.close(), 20)
             except Exception:
-                pass
+                matar_navegador(self.perfil.get("id", ""))
         self._ctx = self.page = None
 
     def _modo_oculto(self) -> bool:
@@ -450,14 +544,24 @@ class Motor:
             opciones["args"] += ["--window-position=-32000,-32000", "--window-size=1366,900"]
         if sin_ventana and self._ua:
             opciones["user_agent"] = self._ua
-        lanzar = self._pw.chromium.launch_persistent_context
+        def lanzar(ruta, **op):
+            try:
+                return self._pw.chromium.launch_persistent_context(ruta, **op)
+            except Exception as e:
+                if "msedge" in str(e) and "distribution" in str(e):
+                    raise
+                self._log(f"Edge no abrió ({str(e).splitlines()[0][:160]}); se cierra el anterior y se reintenta")
+                matar_navegador(self.perfil.get("id", ""))
+                time.sleep(2)
+                return self._pw.chromium.launch_persistent_context(ruta, **op)
         self._ctx = lanzar(str(self.dir_nav), **opciones)
         if sin_ventana and not self._ua:
             pagina = self._ctx.pages[0] if self._ctx.pages else self._ctx.new_page()
-            ua = pagina.evaluate("navigator.userAgent") or ""
+            self.page = pagina
+            ua = self._eval("navigator.userAgent", segundos=20) or ""
             self._ua = ua.replace("HeadlessChrome", "Chrome").replace("HeadlessEdg", "Edg")
             if self._ua != ua:
-                self._ctx.close()
+                self._acotar(self._ctx._impl_obj.close(), 20)
                 opciones["user_agent"] = self._ua
                 self._ctx = lanzar(str(self.dir_nav), **opciones)
         self._restaurar_sesion()
@@ -481,6 +585,7 @@ class Motor:
 
     def _ir(self, url: str):
         self._chk()
+        self._log("abriendo " + re.sub(r"[?#].*", "", url))
         self.page.goto(url, wait_until="domcontentloaded")
         if self._en_login():
             fin = time.time() + 15
@@ -491,6 +596,7 @@ class Motor:
 
     def _log(self, texto: str):
         """Registro local para diagnóstico. Sin cookies, contraseñas ni direcciones con parámetros."""
+        self._paso, self._t_paso = texto[:120], time.time()
         try:
             ruta = self.estado.dir / "registro.log"
             if ruta.exists() and ruta.stat().st_size > 200_000:
@@ -512,7 +618,7 @@ class Motor:
         except Exception:
             pass
         try:
-            return self.page.evaluate(r"""() => ({
+            return self._eval(r"""() => ({
                 moodle: typeof M !== 'undefined' && !!(M.cfg && M.cfg.sesskey),
                 anonimo: !!document.body && document.body.classList.contains('notloggedin'),
                 titulo: (document.title || '').trim().slice(0, 80)})""")
@@ -548,9 +654,7 @@ class Motor:
             return False
         usuario = ""
         try:
-            usuario = self.page.evaluate(r"""() => {
-                const e = document.querySelector('.usermenu .usertext, .userbutton .usertext, #usernavigation .usertext');
-                return e ? e.textContent.trim() : ''; }""")
+            usuario = self._eval(JS_USUARIO, segundos=20) or ""
         except Exception:
             pass
         self.estado.fijar("usuario", usuario)
@@ -604,7 +708,7 @@ class Motor:
         fallo = ""
         for intento in (1, 2):
             try:
-                r = self.page.evaluate(JS_CLASIFICACION)
+                r = self._eval(JS_CLASIFICACION)
             except Exception as e:
                 r = {"error": str(e).splitlines()[0][:200]}
             if r and "error" not in r:
@@ -629,7 +733,7 @@ class Motor:
                 raise
             except Exception:
                 continue
-            lista = self.page.evaluate(r"""() => { const r = {};
+            lista = self._eval(r"""() => { const r = {};
                 document.querySelectorAll('a[href*="/course/view.php"]').forEach(a => {
                     const m = a.href.match(/[?&]id=(\d+)/); if (!m || m[1] === '1') return;
                     const t = (a.innerText || a.title || '').trim().replace(/\s+/g, ' ');
@@ -682,7 +786,7 @@ class Motor:
     def _secciones(self, cid: int) -> dict[str, str]:
         self._ir(f"{CAMPUS}/course/view.php?id={int(cid)}")
         self.page.wait_for_timeout(1200)
-        mapa = self.page.evaluate(r"""() => { const r = {};
+        mapa = self._eval(r"""() => { const r = {};
             document.querySelectorAll('a[href*="/mod/lti/view.php"]').forEach(a => {
                 const t = a.textContent.trim().replace(/\s+/g, ' ');
                 const m = a.href.match(/[?&]id=(\d+)/);
@@ -703,6 +807,7 @@ class Motor:
         self._t_escanear(ids, True)
 
     def _t_escanear(self, ids: list[str], automatico: bool = False):
+        self._log(f"revisión de {len(ids)} materias ({'automática' if automatico else 'a mano'})")
         self._listo()
         desde = ahora()
         for n, cid in enumerate(ids, 1):
@@ -715,6 +820,8 @@ class Motor:
             except (SesionVencida, Cancelado):
                 raise
             except Exception as e:
+                if self._cancel.is_set():  # Edge se cerró por Detener
+                    raise Cancelado()
                 self.emitir("aviso", mensaje=f"{nombre}: no se pudo revisar ({self._texto_error(e)})")
         datos = self.estado.copia()
         self.emitir("cursos", cursos=resumen_cursos(datos))
@@ -751,6 +858,8 @@ class Motor:
             except (SesionVencida, Cancelado):
                 raise
             except Exception as e:  # una sección trabada no impide revisar las demás
+                if self._cancel.is_set():  # Edge se cerró por Detener
+                    raise Cancelado()
                 self._log(f"curso {cid}, {etq}: {type(e).__name__}: {str(e).splitlines()[0][:200] if str(e) else ''}")
                 self.emitir("aviso", mensaje=f"{cur.get('nombre_corto') or cid}: {etq} no respondió "
                                              f"({self._texto_error(e)}). Se revisó lo demás.")
@@ -830,7 +939,7 @@ class Motor:
         return "u:" + hashlib.sha1(url.encode()).hexdigest()[:16]
 
     def _temas_en_pagina(self) -> list[dict]:
-        return self.page.evaluate(r"""() => [...document.querySelectorAll('a[title="Descargar PDF del tema"]')]
+        return self._eval(r"""() => [...document.querySelectorAll('a[title="Descargar PDF del tema"]')]
             .map(a => { const h = a.closest('header'); const t = h && h.querySelector('h1.table-title');
                         return {titulo: t ? t.innerText.trim() : '', href: a.href}; })""")
 
@@ -851,7 +960,7 @@ class Motor:
         return out
 
     def _titulos_videos(self) -> list[str]:
-        return self.page.evaluate(r"""() => [...document.querySelectorAll('button.video-playlist-item-container')]
+        return self._eval(r"""() => [...document.querySelectorAll('button.video-playlist-item-container')]
             .map(b => { const h = b.querySelector('h3.video-title'); return h ? h.innerText.trim() : ''; })""")
 
     def _listar_audiovisuales(self, cid: int, url: str) -> list[dict]:
@@ -871,7 +980,7 @@ class Motor:
         return out
 
     def _sesiones_en_pagina(self) -> list[dict]:
-        return self.page.evaluate(r"""() => [...document.querySelectorAll('.session-box')].map(b => ({
+        return self._eval(r"""() => [...document.querySelectorAll('.session-box')].map(b => ({
             textos: [...b.querySelectorAll('*')]
                 .filter(e => e.children.length === 0 && e.innerText && e.innerText.trim())
                 .map(e => e.innerText.trim()),
@@ -947,6 +1056,7 @@ class Motor:
         page.on("download", on_dl)
         ctx.on("page", on_page)
         try:
+            self._log("clic para descargar")
             accion()
             fin = time.time() + espera
             while not descargas and time.time() < fin:
@@ -955,6 +1065,7 @@ class Motor:
         finally:
             page.remove_listener("download", on_dl)
             ctx.remove_listener("page", on_page)
+        self._log(f"descarga {'iniciada' if descargas else 'no iniciada'}; pestañas nuevas: {len(nuevas)}")
         destino = None
         try:
             if descargas:
@@ -966,10 +1077,12 @@ class Motor:
                 finally:
                     if vigia:
                         vigia.parar()
-                if d.failure():
-                    raise RuntimeError(f"descarga fallida: {d.failure()}")
+                fallo = self._acotar(d._impl_obj.failure(), 10)
+                if fallo:
+                    raise RuntimeError(f"descarga fallida: {fallo}")
                 destino = self.dir_tmp / f"dl_{uuid.uuid4().hex}{ext}"
                 shutil.move(str(origen), destino)
+                self._log(f"descarga lista ({destino.stat().st_size} bytes)")
             else:
                 for p in nuevas:
                     url = p.url or ""
@@ -982,7 +1095,7 @@ class Motor:
                     largo = int(cab.headers.get("content-length") or 0)
                     if not largo or largo > VIDEO_MAX_MEMORIA:
                         raise RuntimeError("el campus no entregó el video como descarga")
-                    r = ctx.request.get(url, timeout=900_000)
+                    r = ctx.request.get(url, timeout=600_000)
                     tipo = r.headers.get("content-type", "")
                     if r.ok and any(x in tipo for x in ("pdf", "video", "octet-stream")):
                         ext = ".pdf" if "pdf" in tipo else ext_defecto
@@ -991,10 +1104,9 @@ class Motor:
                         break
         finally:
             for p in nuevas:
-                try:
-                    p.close()
-                except Exception:
-                    pass
+                self._cerrar_pagina(p)
+            if nuevas:
+                self._log("pestañas auxiliares cerradas")
         return destino
 
     def _progreso(self, titulo: str):
@@ -1069,6 +1181,8 @@ class Motor:
                     except (SesionVencida, Cancelado):
                         raise
                     except Exception as e:  # la sección no cargó: cuenta como falla lo que faltaba
+                        if self._cancel.is_set():  # Edge se cerró por Detener
+                            raise Cancelado()
                         hechos = self._cont["i"] - antes
                         for key in sel[hechos:]:
                             self._cont["i"] += 1
@@ -1094,6 +1208,8 @@ class Motor:
         except (SesionVencida, Cancelado):
             raise
         except Exception as e:
+            if self._cancel.is_set():  # Edge se cerró por Detener
+                raise Cancelado()
             self._fallo(item, e)
 
     def _bajar_temario(self, cid, url, carpeta, keys):
@@ -1125,6 +1241,8 @@ class Motor:
             except (SesionVencida, Cancelado):
                 raise
             except Exception as e:
+                if self._cancel.is_set():  # Edge se cerró por Detener
+                    raise Cancelado()
                 self._fallo(item, e)
 
     def _bajar_audiovisuales(self, cid, url, carpeta, keys):
@@ -1150,6 +1268,8 @@ class Motor:
             except (SesionVencida, Cancelado):
                 raise
             except Exception as e:
+                if self._cancel.is_set():  # Edge se cerró por Detener
+                    raise Cancelado()
                 self._fallo(item, e)
 
     def _bajar_clases(self, cid, url, carpeta, keys):
@@ -1178,4 +1298,6 @@ class Motor:
             except (SesionVencida, Cancelado):
                 raise
             except Exception as e:
+                if self._cancel.is_set():  # Edge se cerró por Detener
+                    raise Cancelado()
                 self._fallo(item, e)

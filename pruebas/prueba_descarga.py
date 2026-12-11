@@ -12,7 +12,8 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/":
             self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers()
-            self.wfile.write(b'<a id="b" href="/bien">b</a><a id="l" href="/lento">l</a>'); return
+            self.wfile.write(b'<a id="b" href="/bien">b</a><a id="l" href="/lento">l</a>'
+                             b'<button id="p" onclick="window.open(\'/bien\')">p</button>'); return
         self.send_response(200); self.send_header("Content-Type", "application/pdf")
         self.send_header("Content-Disposition", "attachment; filename=x.pdf")
         self.send_header("Content-Length", "200000"); self.end_headers()
@@ -27,8 +28,11 @@ M.DESCARGA_SIN_AVANCE = 4
 T = Path(tempfile.mkdtemp())
 
 class Mt(M.Motor):
-    def __init__(s): s._cancel = threading.Event(); s.dir_tmp = T / "tmp"; s.dir_tmp.mkdir()
+    def __init__(s):
+        s._cancel = threading.Event(); s.dir_tmp = T / "tmp"; s.dir_tmp.mkdir()
+        s.archivo_sesion = T / "sesion.bin"
     def _log(s, t): print("log:", t)
+    perfil = {"id": "000000000000"}
 
 with sync_playwright() as pw:
     m = Mt()
@@ -48,5 +52,13 @@ with sync_playwright() as pw:
         print("detenido en", round(time.time() - t0, 1), "s")
     m._cancel.clear()
     f = m._clic_descarga(lambda: m.page.click("#b"), 20, ".pdf"); print("sigue funcionando:", f.stat().st_size)
-    m._ctx.close()
+    f = m._clic_descarga(lambda: m.page.click("#p"), 20, ".pdf"); print("por pestaña nueva:", f.stat().st_size)
+    t0 = time.time()
+    try:
+        m._eval("() => new Promise(() => {})", segundos=3); print("FALLO: evaluate sin límite")
+    except RuntimeError as e:
+        print("evaluate acotado:", e, round(time.time() - t0, 1), "s")
+    print("la página sigue viva:", m._eval("() => 1 + 1"))
+    print("cookies:", type(m._acotar(m._ctx._impl_obj.cookies(), 5)).__name__)
+    m._cerrar_ctx(); print("contexto cerrado:", m._ctx is None)
 srv.shutdown()

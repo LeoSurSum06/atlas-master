@@ -46,7 +46,7 @@ En el centro, cada materia es una etiqueta de casete con su número, nombre y fe
 
 Cada medidor muestra descargadas sobre total, por ejemplo 9/16, y una fila de luces que se llena con el avance. SIN REVISAR significa que la app todavía no ha mirado esa materia. Para revisarla, entra en ella y haz clic en Revisar esta materia.
 
-Abajo está la pletina. Los carretes giran mientras la app trabaja, la aguja marca la velocidad de descarga en MB/s y el texto dice qué pieza está grabando y cuántos MB lleva. Detener para el trabajo cuando termina la pieza en curso.
+Abajo está la pletina. Los carretes giran mientras la app trabaja, la aguja marca la velocidad de descarga en MB/s y el texto dice qué pieza está grabando y cuántos MB lleva. Detener para el trabajo en pocos segundos y descarta lo que esperaba en cola. Si el campus no responde, la app cierra su Edge a los 20 segundos para quedar libre.
 
 ## Revisar y grabar material nuevo
 

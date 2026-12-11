@@ -190,6 +190,7 @@ class Mc(M.Motor):
     def _abrir(s, visible): s.abiertos += 1
     def _guardar_sesion(s): pass
     def _log(s, t): s.ev.append(("log", {"t": t}))
+    def _eval(s, js, arg=None, segundos=45): return s.page.evaluate(js)
 
 mc = Mc()
 # a) Akamai devuelve su página en /my/: se pasa al modo oculto y se reintenta
@@ -238,6 +239,31 @@ m._t_escanear(["14428"], False)
 assert m.llamadas == ["temario", "audiovisuales", "clases"], m.llamadas
 assert any(e[0] == "aviso" and "Programación semanal no respondió" in e[1]["mensaje"] for e in eventos)
 assert [e for e in eventos if e[0] == "novedades"]
+
+# 11 Detener descarta lo que esperaba en la cola (antes, «Revisar en curso» seguía tras detener «cursos»)
+class Mq(M.Motor):
+    def __init__(s):
+        import queue as q
+        s._q = q.Queue(); s._cancel = threading.Event()
+mq = Mq(); mq.tarea("cursos"); mq.tarea("revisar_en_curso")
+mq.cancelar()
+assert mq._q.empty() and mq._cancel.is_set()
+mq.tarea("cursos"); mq._q.put(None); mq.cancelar()
+assert mq._q.get_nowait() is None and mq._q.empty()
+
+# 12 el vigilante cierra Edge si Detener no responde
+muertos = []
+M.matar_navegador = lambda pid: muertos.append(pid)
+M.VIGILANTE_DETENER = 1
+class Mv(M.Motor):
+    def __init__(s):
+        s.perfil, s.estado = per2, est2
+        s._cancel = threading.Event(); s.ocupado = True
+        s._paso, s._t_paso, s._t_cancel = "clic para descargar", time.time(), 0.0
+        s._hilo = threading.Thread(target=time.sleep, args=(4,)); s._hilo.start()
+mv = Mv(); mv._cancel.set()
+mv._vigilante()
+assert muertos == [per2["id"]], muertos
 
 print("todas las pruebas pasaron")
 shutil.rmtree(T)
