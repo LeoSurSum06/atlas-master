@@ -1,0 +1,29 @@
+name: Comprobar
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  comprobar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Dependencias para las pruebas
+        run: python -m pip install playwright pypdf markdown
+      - name: Compilar y probar
+        run: |
+          python -m py_compile app.py motor.py almacen.py actualizador.py version.py herramientas/manuales.py
+          node --check ui/app.js
+          python pruebas/prueba_motor.py

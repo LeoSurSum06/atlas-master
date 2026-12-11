@@ -1,0 +1,118 @@
+name: Publicar versión
+
+# Pestaña Actions > Publicar versión > Run workflow. Compila en Windows, crea el instalador,
+# genera los manuales en PDF y publica todo en Releases con la etiqueta vX.Y.Z.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Número de la versión nueva (por ejemplo 1.0.2)"
+        required: true
+        type: string
+      notas:
+        description: "Qué cambió (opcional; la app lo muestra al ofrecer la actualización)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ inputs.version }}
+      NOTAS: ${{ inputs.notas }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-construir.txt
+
+      - name: Revisar el número de versión
+        shell: python
+        run: |
+          import os, re, subprocess, sys
+          v = os.environ["VERSION"].strip().lstrip("vV")
+          if not re.fullmatch(r"\d+\.\d+\.\d+", v):
+              sys.exit(f"::error::La versión debe tener la forma 1.0.2 y llegó: {v!r}")
+          etiquetas = subprocess.run(["git", "tag", "--list", "v*"], capture_output=True, text=True).stdout.split()
+          previas = [tuple(map(int, t[1:].split("."))) for t in etiquetas if re.fullmatch(r"v\d+\.\d+\.\d+", t)]
+          nueva = tuple(map(int, v.split(".")))
+          if previas and nueva <= max(previas):
+              sys.exit(f"::error::La versión {v} no es mayor que la última publicada ({'.'.join(map(str, max(previas)))}).")
+          with open("version.py", "w", encoding="utf-8", newline="\n") as f:
+              f.write(f'VERSION = "{v}"\n')
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
+              f.write(f"V={v}\n")
+
+      - name: Instalar dependencias
+        run: python -m pip install -r requirements.txt -r requirements-construir.txt
+
+      - name: Comprobar el código
+        run: |
+          python -m py_compile app.py motor.py almacen.py actualizador.py version.py
+          python pruebas/prueba_motor.py
+
+      - name: Manuales (dentro de la app y en PDF)
+        run: python herramientas/manuales.py --pdf salida
+
+      - name: Empaquetar con PyInstaller
+        run: python -m PyInstaller --noconfirm --clean atlas_master.spec
+
+      - name: Crear el instalador y su huella
+        shell: pwsh
+        run: |
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) {
+            $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
+              Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          & $iscc "/DAppVersion=$env:V" instalador.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = "salida\AtlasMaster-Instalador-$env:V.exe"
+          if (-not (Test-Path $exe)) { Write-Error "No apareció $exe"; exit 1 }
+          $h = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          "$h  AtlasMaster-Instalador-$env:V.exe" | Set-Content -Encoding ascii "$exe.sha256"
+
+      - name: Guardar la versión en el repositorio y publicar
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add version.py ui/manual.html
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) { git commit -m "Versión $env:V" }
+          git tag "v$env:V"
+          git push origin "HEAD:$env:GITHUB_REF_NAME"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git push origin "v$env:V"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $notas = if ($env:NOTAS) { $env:NOTAS.Trim() } else { "Versión $env:V de ATLAS·MÁSTER." }
+          $notas += "`n`nDescarga AtlasMaster-Instalador-$env:V.exe e instálalo. Si ya tienes la app, ella misma te ofrece la actualización."
+          Set-Content -Encoding utf8 -Path notas.md -Value $notas
+          gh release create "v$env:V" --title "ATLAS·MÁSTER $env:V" --notes-file notas.md `
+            "salida\AtlasMaster-Instalador-$env:V.exe" `
+            "salida\AtlasMaster-Instalador-$env:V.exe.sha256" `
+            "salida\ATLAS-MASTER-Manual-de-uso.pdf" `
+            "salida\ATLAS-MASTER-Manual-de-instalacion.pdf"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>Manual de ATLAS·MÁSTER</title><style>
+@font-face { font-family: "Michroma"; src: url("fuentes/michroma-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Special Elite"; src: url("fuentes/special-elite-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Plex Mono"; src: url("fuentes/ibm-plex-mono-latin-400-normal.woff2") format("woff2"); font-weight: 400; }
+@font-face { font-family: "Plex Mono"; src: url("fuentes/ibm-plex-mono-latin-700-normal.woff2") format("woff2"); font-weight: 700; }
+:root { --tinta: #1b1712; --papel: #fffaf0; --crema: #efe4c8; --marron: #7a4a2a; --rojo: #e8452c; --gris: #6b604f; }
+* { box-sizing: border-box; }
+html { background: var(--papel); color: var(--tinta); font: 400 15px/1.6 "Plex Mono", Consolas, monospace; }
+body { margin: 0; padding: 28px 40px 48px; max-width: 52rem; }
+.cabeza { display: flex; gap: 14px; align-items: center; padding-bottom: 14px; border-bottom: 3px solid var(--tinta); }
+.cabeza img { width: 46px; height: 46px; border: 2px solid var(--tinta); border-radius: 8px; }
+.cabeza b { display: block; font: 400 1.1rem/1 "Michroma", sans-serif; letter-spacing: .06em; }
+.cabeza span { font: 400 .62rem/1 "Michroma", sans-serif; letter-spacing: .2em; color: var(--gris); }
+nav { display: flex; gap: 10px; margin: 16px 0 0; }
+nav a { padding: 6px 12px; border: 2px solid var(--tinta); box-shadow: 3px 3px 0 var(--tinta); color: var(--tinta);
+        text-decoration: none; font: 400 .7rem/1 "Michroma", sans-serif; letter-spacing: .08em; background: var(--crema); }
+nav a:hover { background: #fff; }
+h1 { margin: 28px 0 8px; font: 400 1.9rem/1.2 "Special Elite", "Courier New", monospace; }
+h2 { margin: 30px 0 8px; padding-top: 10px; border-top: 1px solid #cdbf9c; font: 400 .85rem/1.3 "Michroma", sans-serif;
+     letter-spacing: .08em; text-transform: uppercase; color: var(--marron); }
+h3 { margin: 20px 0 6px; font: 400 1.15rem "Special Elite", "Courier New", monospace; }
+p, li { max-width: 46rem; }
+ol, ul { padding-left: 2.2rem; }
+li { margin: .25rem 0; }
+table { width: 100%; border-collapse: collapse; margin: 12px 0; border: 2px solid var(--tinta); font-size: .85rem; }
+th { background: var(--tinta); color: var(--crema); text-align: left; font: 400 .65rem/1.3 "Michroma", sans-serif; letter-spacing: .08em; }
+th, td { padding: 6px 9px; border-bottom: 1px solid #cdbf9c; vertical-align: top; }
+tr:nth-child(even) td { background: #f6eedb; }
+a { color: var(--marron); }
+code { font-family: inherit; background: var(--crema); padding: 0 .25rem; }
+.doc + .doc { margin-top: 48px; padding-top: 8px; border-top: 3px double var(--tinta); }
+.credito { margin-top: 36px; font: 400 .6rem/1 "Michroma", sans-serif; letter-spacing: .12em; color: var(--gris); text-align: center; }
+@page { size: A4; margin: 16mm 15mm; }
+@media print {
+  html { font-size: 11pt; background: #fff; }
+  body { padding: 0; max-width: none; }
+  nav { display: none; }
+  tr, li { break-inside: avoid; }
+  h2, h3 { break-after: avoid; }
+}
+</style></head><body><div class="cabeza"><img src="logo.svg" alt=""><div><b>ATLAS·MÁSTER</b><span>ARCHIVO DE CLASES · CAMPUS UNIR · VERSIÓN 1.0.1</span></div></div><nav><a href="#uso">Manual de uso</a><a href="#instalacion">Instalación</a></nav><section class="doc" id="uso"><h1>Manual de uso de ATLAS·MÁSTER</h1>
+<h2>Qué es ATLAS·MÁSTER</h2>
+<p>ATLAS·MÁSTER descarga el material de tus materias del campus de UNIR (campusonline.unir.net) y lo guarda ordenado en tu computador. Cada vez que la abres revisa las materias en curso, te muestra lo nuevo y descarga solo lo que tú elijas.</p>
+<p>De cada materia baja cuatro secciones:</p>
+<table>
+<thead>
+<tr>
+<th>Sección</th>
+<th>Qué descarga</th>
+<th>Ejemplo de nombre</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Programación semanal</td>
+<td>El PDF completo de la programación</td>
+<td>Programación semanal.pdf</td>
+</tr>
+<tr>
+<td>Temario</td>
+<td>Un PDF por tema</td>
+<td>Tema 02 - El texto como dato.pdf</td>
+</tr>
+<tr>
+<td>Recursos audiovisuales</td>
+<td>Cada video de la lista</td>
+<td>01.01. Aplicaciones del procesamiento de lenguaje natural.mp4</td>
+</tr>
+<tr>
+<td>Clases</td>
+<td>La grabación de cada sesión</td>
+<td>2026-04-07 1200 - Alfredo Madrid - Tema 3.mp4</td>
+</tr>
+</tbody>
+</table>
+<p>Sirve para cualquier titulación de campusonline.unir.net cuyas materias tengan estas secciones en su menú. Para instalarla, mira el Manual de instalación.</p>
+<h2>Primer uso: crear tu cinta y conectar la cuenta</h2>
+<p>Cada persona que usa la app tiene una cinta: un nombre, su cuenta de UNIR y la carpeta donde se guarda su material.</p>
+<ol>
+<li>En la pantalla Elige tu cinta, llena el recuadro Cinta nueva con un nombre, por ejemplo tu nombre y la maestría.</li>
+<li>Haz clic en Elegir… y escoge la carpeta donde quieres el material.</li>
+<li>Haz clic en Crear cinta.</li>
+<li>Haz clic en Conectar. Se abre una ventana de Microsoft Edge con el inicio de sesión de UNIR. Entra con tu correo institucional y tu contraseña, como siempre. Si Microsoft pregunta si confías en comunidadunir.net, haz clic en Continuar.</li>
+<li>Cuando aparece la página de inicio del campus, la ventana de Edge se cierra sola y la app carga tus materias.</li>
+</ol>
+<p>Tienes 10 minutos para iniciar sesión. Si se pasan, haz clic otra vez en Conectar.</p>
+<p>La app no ve ni guarda tu contraseña. Guarda la sesión en este PC, cifrada con tu usuario de Windows, para no pedirte que entres cada vez. Cuando la sesión vence, vuelve a aparecer el botón Conectar.</p>
+<h2>La pantalla principal</h2>
+<p>Arriba está el visor ámbar. Muestra lo que hace la app en ese momento, por ejemplo CONECTANDO, REVISANDO 2/9 o GRABANDO 3/12. El contador NUEVO dice cuántas piezas nuevas encontró. A la derecha aparecen tu cinta y tu nombre en el campus.</p>
+<p>A la izquierda está el selector, con tres teclas: En curso, Por cursar y Cursadas. UNIR clasifica cada materia según sus fechas en el campus, y el número de cada tecla dice cuántas materias hay en ese grupo. Debajo están las funciones Revisar en curso, Abrir carpeta, Ajustes y Manual.</p>
+<p>En el centro, cada materia es una etiqueta de casete con su número, nombre y fechas, y la cantidad de piezas que ya tienes en archivo. El aviso rojo N POR GRABAR indica cuántas faltan. A la derecha de cada etiqueta hay cuatro medidores:</p>
+<table>
+<thead>
+<tr>
+<th>Medidor</th>
+<th>Sección</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PS</td>
+<td>Programación semanal</td>
+</tr>
+<tr>
+<td>TE</td>
+<td>Temario</td>
+</tr>
+<tr>
+<td>AV</td>
+<td>Recursos audiovisuales</td>
+</tr>
+<tr>
+<td>CL</td>
+<td>Clases</td>
+</tr>
+</tbody>
+</table>
+<p>Cada medidor muestra descargadas sobre total, por ejemplo 9/16, y una fila de luces que se llena con el avance. SIN REVISAR significa que la app todavía no ha mirado esa materia. Para revisarla, entra en ella y haz clic en Revisar esta materia.</p>
+<p>Abajo está la pletina. Los carretes giran mientras la app trabaja, la aguja marca la velocidad de descarga en MB/s y el texto dice qué pieza está grabando y cuántos MB lleva. Detener para el trabajo cuando termina la pieza en curso.</p>
+<h2>Revisar y grabar material nuevo</h2>
+<p>Al abrirse, la app revisa sola todas las materias en curso. Si apareció material nuevo o UNIR actualizó algo, abre la ventana Cinta nueva con la lista agrupada por materia y sección. Lo que ya estaba pendiente de antes no interrumpe: el visor dice cuántas piezas esperan y las encuentras dentro de cada materia. En la ventana, cada pieza puede llevar una etiqueta:</p>
+<ul>
+<li>NUEVO: apareció en el campus desde la última revisión.</li>
+<li>ACTUALIZADO: UNIR cambió un PDF que ya tenías. Al grabarlo se reemplaza el anterior.</li>
+<li>Sin etiqueta: estaba pendiente desde antes.</li>
+</ul>
+<p>Todo viene marcado. Desmarca lo que no quieras bajar ahora y haz clic en Grabar. Ahora no cierra la ventana sin descargar nada, y lo pendiente sigue esperando dentro de cada materia.</p>
+<p>Mientras graba puedes mirar otras materias. Al terminar, un aviso dice cuántas piezas quedaron grabadas y cuántas fallaron, si alguna falló.</p>
+<p>Para revisar a mano usa Revisar en curso, o Revisar esta materia dentro de una materia. Con esta última puedes revisar también las materias por cursar o cursadas, que la revisión automática no incluye. La revisión abre cada sección del campus, así que con varias materias tarda unos minutos. La revisión automática genera el PDF de la programación semanal como mucho una vez al día; la revisión a mano lo genera siempre.</p>
+<p>Si borras de tu carpeta un archivo ya descargado, la siguiente revisión lo vuelve a ofrecer como pendiente. Lo que UNIR retira del campus antes de que lo descargues deja de aparecer.</p>
+<h2>Dentro de una materia</h2>
+<p>Al hacer clic en una materia ves su contenido como un casete de dos lados. El lado A tiene la Programación semanal y el Temario. El lado B tiene los Recursos audiovisuales y las Clases. Cada pieza muestra su número, su título y uno de estos estados:</p>
+<table>
+<thead>
+<tr>
+<th>Estado</th>
+<th>Qué significa</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>EN ARCHIVO</td>
+<td>Ya está en tu carpeta</td>
+</tr>
+<tr>
+<td>PENDIENTE</td>
+<td>Está en el campus y falta descargarla</td>
+</tr>
+<tr>
+<td>ACTUALIZADO</td>
+<td>UNIR cambió el archivo y se puede volver a grabar</td>
+</tr>
+<tr>
+<td>SIN GRABACIÓN</td>
+<td>La clase todavía no tiene grabación disponible</td>
+</tr>
+</tbody>
+</table>
+<p>Las piezas pendientes y actualizadas traen una casilla, marcada desde el principio. Grabar selección descarga las marcadas, Revisar esta materia busca novedades solo en ella, Abrir carpeta abre su carpeta en el Explorador y Volver regresa a la lista.</p>
+<h2>Ajustes y varias cuentas</h2>
+<p>La tecla Ajustes abre un panel con estas opciones:</p>
+<ul>
+<li>Cambiar carpeta: lo nuevo se guarda en la carpeta nueva. Lo que ya descargaste se queda en la anterior y la app lo vuelve a ofrecer como pendiente. Para conservar el avance, mueve primero las carpetas de tus materias a la nueva ubicación. No se puede cambiar mientras la app graba.</li>
+<li>Mostrar Edge mientras trabaja: deja ver la ventana del navegador mientras revisa y descarga. Sirve cuando algo falla.</li>
+<li>Cerrar sesión de UNIR: borra la sesión guardada en este PC. La próxima vez tendrás que conectar de nuevo.</li>
+<li>Cambiar de cinta: vuelve a la pantalla de cintas.</li>
+<li>Versión: muestra la versión instalada. Buscar actualizaciones consulta si hay una más nueva.</li>
+</ul>
+<p>Varias personas pueden usar la app en el mismo PC. Cada una crea su cinta con su cuenta y su carpeta. Con una sola cinta la app entra directo; con varias pregunta cuál usar. Quitar, en la pantalla de cintas, borra la cinta y su sesión pero no los archivos. Pide dos clics para evitar accidentes.</p>
+<p>En otro PC instalas la app, creas tu cinta y conectas tu cuenta. Si eliges una carpeta que ya tiene material, por ejemplo una que OneDrive sincroniza, la app reconoce lo que ya está y no lo descarga otra vez.</p>
+<h2>Actualizaciones</h2>
+<p>Cada vez que la abres, la app consulta si hay una versión nueva. Si la hay, aparece la ventana Versión nueva con lo que cambió. Actualizar descarga el instalador, comprueba su huella SHA-256 y lo ejecuta: la app se cierra y vuelve a abrirse en unos segundos con tus cintas, tu sesión y tu material intactos. Más tarde cierra el aviso hasta la próxima vez que abras la app. Si estás grabando, termina o detén la grabación antes de actualizar.</p>
+<h2>Dónde se guarda cada cosa y privacidad</h2>
+<table>
+<thead>
+<tr>
+<th>Qué</th>
+<th>Dónde</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Material</td>
+<td>La carpeta que elegiste, con una carpeta por materia y dentro 1 Programación semanal, 2 Temario, 3 Recursos audiovisuales y 4 Clases</td>
+</tr>
+<tr>
+<td>Lista de cintas</td>
+<td>%APPDATA%\AtlasMaster</td>
+</tr>
+<tr>
+<td>Sesión del navegador y estado de cada materia</td>
+<td>%LOCALAPPDATA%\AtlasMaster</td>
+</tr>
+<tr>
+<td>La aplicación</td>
+<td>%LOCALAPPDATA%\Programs\AtlasMaster</td>
+</tr>
+</tbody>
+</table>
+<p>La app no guarda contraseñas, pero la sesión guardada permite entrar a tu campus. Por eso no compartas la carpeta %LOCALAPPDATA%\AtlasMaster. La app usa un perfil de Edge propio, separado del Edge que usas a diario.</p>
+<p>Si dos materias se llaman igual, por ejemplo el Aula de Información General de dos periodos, cada una tiene su carpeta con el mes de inicio entre paréntesis. Si la ruta completa de un archivo pasa del límite de Windows, la app recorta el final del nombre.</p>
+<p>Si la carpeta del material está en OneDrive, los videos se suben a la nube y ocupan tu espacio de OneDrive.</p>
+<p>El material del campus pertenece a UNIR y a sus docentes. Úsalo para estudiar y no lo publiques.</p>
+<h2>Problemas frecuentes</h2>
+<table>
+<thead>
+<tr>
+<th>Lo que pasa</th>
+<th>Qué hacer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Aviso: ATLAS·MÁSTER ya está abierta</td>
+<td>Búscala en la barra de tareas. Solo se abre una vez por usuario de Windows</td>
+</tr>
+<tr>
+<td>Aviso: la app necesita Microsoft Edge instalado</td>
+<td>Instala o actualiza Microsoft Edge y abre la app otra vez</td>
+</tr>
+<tr>
+<td>La ventana de la app sale en blanco</td>
+<td>Falta el componente Microsoft Edge WebView2 Runtime. Instálalo desde el sitio de Microsoft y abre la app otra vez</td>
+</tr>
+<tr>
+<td>Aviso: la sesión del campus venció</td>
+<td>Haz clic en Conectar e inicia sesión de nuevo</td>
+</tr>
+<tr>
+<td>Pasaron 10 minutos sin iniciar sesión</td>
+<td>Haz clic en Conectar otra vez</td>
+</tr>
+<tr>
+<td>Una pieza no se pudo grabar</td>
+<td>Entra en la materia y haz clic en Grabar selección. Si vuelve a fallar, activa Mostrar Edge mientras trabaja en Ajustes, repite y envía el texto del aviso rojo a quien te pasó la app</td>
+</tr>
+<tr>
+<td>Una materia no aparece donde la esperas</td>
+<td>Mira en las otras teclas del selector, porque UNIR la clasifica por fechas. Si la ocultaste en el campus, vuelve a mostrarla allá</td>
+</tr>
+<tr>
+<td>A una materia le falta una sección</td>
+<td>La app solo encuentra las secciones que el menú de la materia nombra Programación semanal, Temario, Recursos audiovisuales y Clases</td>
+</tr>
+<tr>
+<td>La revisión tarda varios minutos</td>
+<td>Es normal con muchas materias: la app abre cada sección del campus</td>
+</tr>
+<tr>
+<td>La actualización dice que la huella no coincide</td>
+<td>La descarga llegó dañada. Vuelve a intentarlo; si se repite, descarga el instalador desde la página de GitHub</td>
+</tr>
+</tbody>
+</table></section><section class="doc" id="instalacion"><h1>Manual de instalación de ATLAS·MÁSTER</h1>
+<h2>Requisitos</h2>
+<ul>
+<li>Windows 10 u 11 de 64 bits.</li>
+<li>Microsoft Edge, que ya viene con Windows. La app lo usa por dentro para entrar al campus.</li>
+<li>Una cuenta activa de UNIR.</li>
+<li>Espacio en disco. Las grabaciones de clase son lo que más ocupa, y una materia completa puede pasar de varios GB.</li>
+</ul>
+<p>No necesitas Python ni ningún otro programa.</p>
+<h2>Descargar el instalador</h2>
+<ol>
+<li>Entra a la última versión de ATLAS·MÁSTER (<span class="url">github.com/LeoSurSum06/atlas-master/releases/latest</span>).</li>
+<li>En Assets, haz clic en AtlasMaster-Instalador-X.Y.Z.exe, donde X.Y.Z es el número de versión.</li>
+<li>Si Edge dice que el archivo no se descarga con frecuencia, abre el menú de la descarga (los tres puntos), elige Conservar y luego Conservar de todas formas.</li>
+</ol>
+<p>En la misma página están este manual y el Manual de uso en PDF.</p>
+<h2>Instalar</h2>
+<ol>
+<li>Abre el archivo AtlasMaster-Instalador-X.Y.Z.exe.</li>
+<li>Si Windows muestra "Windows protegió su PC", haz clic en Más información y después en Ejecutar de todas formas. El aviso aparece porque el instalador no tiene firma digital de pago, no porque tenga algo malo.</li>
+<li>Sigue el asistente. No pide permisos de administrador porque se instala solo para tu usuario.</li>
+<li>Al final deja marcada la casilla para abrir ATLAS·MÁSTER.</li>
+</ol>
+<p>La app queda en el menú Inicio y, si lo elegiste, en el escritorio. Se abre una sola vez por usuario de Windows: si ya está abierta, búscala en la barra de tareas.</p>
+<p>Para empezar a usarla, sigue el capítulo Primer uso del Manual de uso. También lo encuentras dentro de la app, en la tecla Manual.</p>
+<h2>Actualizar</h2>
+<p>No tienes que volver a descargar nada. Cuando hay una versión nueva, la app te avisa al abrirse y la instala con un clic en Actualizar. También puedes buscarla en Ajustes, Buscar actualizaciones. Tus cintas, tu sesión y tu material se conservan.</p>
+<p>Si prefieres hacerlo a mano, descarga el instalador nuevo e instálalo encima del anterior.</p>
+<h2>Desinstalar</h2>
+<p>Ve a Configuración, Aplicaciones, ATLAS·MÁSTER, Desinstalar. Desinstalar no borra el material descargado ni tus cintas. Si quieres borrar también la sesión guardada y la lista de cintas, borra las carpetas %LOCALAPPDATA%\AtlasMaster y %APPDATA%\AtlasMaster.</p>
+<h2>Si algo sale mal al instalar</h2>
+<table>
+<thead>
+<tr>
+<th>Lo que pasa</th>
+<th>Qué hacer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Edge bloquea la descarga</td>
+<td>Menú de la descarga, Conservar, Conservar de todas formas</td>
+</tr>
+<tr>
+<td>Windows protegió su PC</td>
+<td>Más información, Ejecutar de todas formas</td>
+</tr>
+<tr>
+<td>La ventana de la app sale en blanco</td>
+<td>Instala Microsoft Edge WebView2 Runtime desde el sitio de Microsoft</td>
+</tr>
+<tr>
+<td>El antivirus pone el instalador en cuarentena</td>
+<td>Restáuralo desde el antivirus. Es un falso positivo común con programas sin firma</td>
+</tr>
+</tbody>
+</table>
+<h2>Para quien mantiene la app</h2>
+<p>Esta parte es para Fredy o para quien tenga permiso de escritura en el repositorio LeoSurSum06/atlas-master.</p>
+<h3>Publicar una versión nueva</h3>
+<ol>
+<li>Sube los cambios a la rama main.</li>
+<li>En GitHub, abre la pestaña Actions y elige Publicar versión.</li>
+<li>Haz clic en Run workflow. Escribe el número de la versión nueva, por ejemplo 1.0.2, y, si quieres, qué cambió.</li>
+<li>Haz clic en el botón verde Run workflow y espera unos 10 minutos.</li>
+</ol>
+<p>GitHub compila la app en Windows, crea el instalador, genera los dos manuales en PDF, calcula la huella SHA-256 y publica todo en Releases con la etiqueta v1.0.2. También guarda el número de versión en el repositorio. Desde ese momento, las apps instaladas ofrecen la actualización.</p>
+<p>El número tiene que ser mayor que el de la última versión publicada. Si no, la publicación se detiene sin cambiar nada.</p>
+<h3>Editar los manuales</h3>
+<p>Los manuales están en la carpeta docs, en Markdown: manual-de-uso.md y manual-de-instalacion.md. Al publicar una versión, GitHub los convierte en el manual que se ve dentro de la app y en los PDF de la versión. Para verlos antes en tu PC, ejecuta python herramientas/manuales.py --pdf salida.</p>
+<h3>Compilar en tu PC</h3>
+<p>Haz doble clic en construir.bat. Instala lo que falte (Python 3.13 e Inno Setup 6, con winget), compila y deja el instalador en la carpeta salida. Si algo falla, el detalle queda en construir.log.</p></section><p class="credito">Desarrollada por Fredy Leonardo Martínez Rodríguez - 2026</p></body></html>

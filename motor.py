@@ -1,0 +1,994 @@
+"""Trabajo con el campus de UNIR: sesión, materias, revisión y descargas.
+
+Playwright solo admite un hilo, así que todo el trabajo con el navegador pasa por
+una cola que atiende un único hilo ("motor"). La interfaz recibe avisos por `emitir`.
+"""
+
+import hashlib
+import os
+import queue
+import re
+import shutil
+import threading
+import time
+import unicodedata
+import uuid
+from pathlib import Path
+
+from playwright.sync_api import TimeoutError as PWTimeout
+
+from almacen import ahora, guardar_secreto, leer_secreto
+
+CAMPUS = "https://campusonline.unir.net"
+RE_MY = re.compile(r"^https://campusonline\.unir\.net/my/")
+
+# clave, nombre en el campus, carpeta, lado del casete
+SECCIONES = [
+    ("programacion", "Programación semanal", "1 Programación semanal", "A"),
+    ("temario", "Temario", "2 Temario", "A"),
+    ("audiovisuales", "Recursos audiovisuales", "3 Recursos audiovisuales", "B"),
+    ("clases", "Clases", "4 Clases", "B"),
+]
+CLASIF = {"inprogress": "en_curso", "future": "por_cursar", "past": "cursada"}
+MESES = {"ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6, "jul": 7,
+         "ago": 8, "sep": 9, "set": 9, "oct": 10, "nov": 11, "dic": 12}
+MAX_RUTA = 250          # Windows corta en 260 caracteres; se deja margen para .part
+PROG_CADA_HORAS = 20    # la revisión automática regenera la programación como mucho una vez al día
+VIDEO_MAX_MEMORIA = 400 * 1_048_576
+IGNORAR_CLASE = re.compile(r"^(Duración|Impartidor|He visto|No has|Has asistido|Ver grabación|Descarga)")
+
+
+class SesionVencida(Exception):
+    pass
+
+
+class Cancelado(Exception):
+    pass
+
+
+# ---------------- utilidades ----------------
+
+def limpiar(nombre: str, maxlen: int = 110) -> str:
+    """Nombre de archivo válido en Windows."""
+    nombre = unicodedata.normalize("NFC", nombre or "")
+    nombre = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", nombre)
+    nombre = re.sub(r"\s+", " ", nombre).strip()
+    nombre = nombre[:maxlen].rstrip(" .")
+    if re.fullmatch(r"(?i)(con|prn|aux|nul|com\d|lpt\d)", nombre):
+        nombre = "_" + nombre
+    return nombre or "sin nombre"
+
+
+def nombre_curso(texto: str) -> str:
+    t = re.sub(r"^El curso es destacado\s*Nombre del curso\s*", "", (texto or "").strip())
+    t = re.sub(r"\s*\(E\).*$", "", t)
+    t = re.sub(r"\s*\(PER.*$", "", t)
+    t = re.sub(r"\s*[‐\-–]\s*PER\s*\d+.*$", "", t)
+    return limpiar(t, 90)
+
+
+def fecha_iso(texto: str) -> str | None:
+    m = re.search(r"(\d{1,2})\s+([a-zñ]+)\.?\s+(\d{4})", (texto or "").lower())
+    if not m or m.group(2)[:3] not in MESES:
+        return None
+    return f"{m.group(3)}-{MESES[m.group(2)[:3]]:02d}-{int(m.group(1)):02d}"
+
+
+def base_clase(textos: list[str]) -> str:
+    fecha = next((f for f in map(fecha_iso, textos) if f), None) or "sin-fecha"
+    hora, idx = "", 0
+    for n, t in enumerate(textos):
+        m = re.match(r"^(\d{1,2}):(\d{2})", t)
+        if m:
+            hora, idx = f"{int(m.group(1)):02d}{m.group(2)}", n + 1
+            break
+    titulo = next((t for t in textos[idx:] if not IGNORAR_CLASE.match(t)), "Clase")
+    return limpiar(re.sub(r"\s+", " ", f"{fecha} {hora} - {titulo}"))
+
+
+def base_tema(titulo: str, i: int) -> tuple[str, str]:
+    titulo = re.sub(r"\s*Ver esquema.*$", "", titulo or "", flags=re.S).strip()
+    m = re.match(r"Tema\s*(\d+)\.?\s*(.*)", titulo, re.I)
+    if m:
+        n = int(m.group(1))
+        return f"tema:{n:02d}", limpiar(f"Tema {n:02d} - {m.group(2)}")
+    return f"tema:x{i:02d}", limpiar(titulo or f"Tema {i:02d}")
+
+
+def ajustar_base(carpeta: Path, base: str) -> str:
+    """Recorta el nombre para que la ruta completa no pase del límite de Windows."""
+    libre = MAX_RUTA - len(str(carpeta)) - 1 - 10
+    if len(base) <= libre:
+        return base
+    return base[:max(libre, 24)].rstrip(" .") or "pieza"
+
+
+def mismos_archivos(carpeta: Path, base: str) -> list[Path]:
+    """Archivos de la carpeta cuyo nombre, sin la extensión, es exactamente `base`."""
+    if not carpeta.is_dir():
+        return []
+    objetivo = ajustar_base(carpeta, base).casefold()
+    return [p for p in carpeta.iterdir()
+            if p.is_file() and p.stem.casefold() == objetivo
+            and p.suffix.lower() not in (".part", ".tmp")]
+
+
+def buscar_existente(carpeta: Path, base: str) -> Path | None:
+    for p in mismos_archivos(carpeta, base):
+        if p.stat().st_size > 0:
+            return p
+    return None
+
+
+def asignar_carpetas(cursos: dict) -> None:
+    """Da a cada materia una carpeta propia. Si dos materias se llaman igual, añade el periodo.
+    Una carpeta ya asignada no cambia, para no perder lo descargado."""
+    usadas = {c["carpeta"].casefold() for c in cursos.values() if c.get("carpeta")}
+    grupos: dict[str, int] = {}
+    for c in cursos.values():
+        if c.get("nombre_corto"):
+            k = c["nombre_corto"].casefold()
+            grupos[k] = grupos.get(k, 0) + 1
+    for cid in sorted(cursos, key=lambda x: int(x) if str(x).isdigit() else 0):
+        c = cursos[cid]
+        if c.get("carpeta") or not c.get("nombre_corto"):
+            continue
+        base = limpiar(c["nombre_corto"], 90)
+        nombre = base
+        if grupos.get(c["nombre_corto"].casefold(), 0) > 1 or nombre.casefold() in usadas:
+            periodo = time.strftime("%Y-%m", time.gmtime(c["inicio"] + 43200)) if c.get("inicio") else f"id {cid}"
+            nombre = f"{base} ({periodo})"
+            if nombre.casefold() in usadas:
+                nombre = f"{base} ({periodo}, id {cid})"
+        c["carpeta"] = nombre
+        usadas.add(nombre.casefold())
+
+
+def carpeta_de(raiz, cur: dict) -> Path:
+    return Path(raiz) / (cur.get("carpeta") or limpiar(cur.get("nombre_corto") or "Curso", 90))
+
+
+def firma_pdf(ruta: Path) -> str:
+    """Huella del texto del PDF, sin las líneas que cambian cada vez que se genera."""
+    try:
+        from pypdf import PdfReader
+        texto = "\n".join((pg.extract_text() or "") for pg in PdfReader(str(ruta)).pages)
+        lineas = [l for l in texto.splitlines()
+                  if not re.search(r"(?i)(generad|impres|descargad|fecha de emisi)", l)]
+        texto = re.sub(r"\s+", " ", " ".join(lineas)).strip()
+        if texto:
+            return "t:" + hashlib.sha1(texto.encode("utf-8")).hexdigest()
+    except Exception:
+        pass
+    return "b:" + hashlib.sha1(ruta.read_bytes()).hexdigest()
+
+
+def misma_clase(a: str | None, b: str | None) -> bool:
+    return bool(a and b and a[:2] == b[:2])
+
+
+def cambio_real(a: str | None, b: str | None) -> bool:
+    """Solo las huellas de texto (t:) y de cabeceras HTTP (h:) sirven para decir que UNIR cambió algo.
+    La de bytes (b:) cambia cada vez que se genera el PDF y la de URL (u:) es solo un respaldo."""
+    return misma_clase(a, b) and a[:2] in ("t:", "h:") and a != b
+
+
+# ---------------- resúmenes para la interfaz ----------------
+
+def _cuentas(items: dict) -> dict:
+    sec = {k: {"total": 0, "descargados": 0, "pendientes": 0} for k, *_ in SECCIONES}
+    for it in items.values():
+        s = sec.get(it.get("seccion"))
+        if s is None or it.get("estado") == "sin_grabacion":
+            continue
+        s["total"] += 1
+        if it.get("estado") == "descargado":
+            s["descargados"] += 1
+        else:
+            s["pendientes"] += 1
+    return sec
+
+
+def resumen_cursos(datos: dict) -> list[dict]:
+    out = []
+    for cid, c in datos.get("cursos", {}).items():
+        if not c.get("nombre"):
+            continue
+        out.append({
+            "id": cid,
+            "nombre": c.get("nombre_corto") or c["nombre"],
+            "completo": c["nombre"],
+            "categoria": c.get("categoria", ""),
+            "estado": c.get("estado", "sin_clasificar"),
+            "inicio": c.get("inicio"),
+            "fin": c.get("fin"),
+            "revisado": c.get("revisado"),
+            "secciones": _cuentas(c.get("items", {})),
+        })
+    out.sort(key=lambda x: (x["categoria"], x["nombre"]))
+    return out
+
+
+def detalle_curso(datos: dict, cid: str) -> dict | None:
+    c = datos.get("cursos", {}).get(str(cid))
+    if not c:
+        return None
+    secciones = []
+    for k, etq, carpeta, lado in SECCIONES:
+        items = [{"key": key, **{x: it.get(x) for x in ("titulo", "estado", "primera", "descargado", "orden")}}
+                 for key, it in c.get("items", {}).items() if it.get("seccion") == k]
+        items.sort(key=lambda x: (x.get("orden") is None, x.get("orden") or 0, x.get("titulo") or ""))
+        secciones.append({"clave": k, "nombre": etq, "lado": lado, "items": items})
+    return {"id": str(cid), "nombre": c.get("nombre_corto") or c.get("nombre"),
+            "categoria": c.get("categoria", ""), "estado": c.get("estado"),
+            "revisado": c.get("revisado"), "secciones": secciones,
+            "cuentas": _cuentas(c.get("items", {}))}
+
+
+def pendientes(datos: dict, ids: list[str], desde: str | None = None) -> list[dict]:
+    out = []
+    orden = {k: n for n, (k, *_) in enumerate(SECCIONES)}
+    for cid in ids:
+        c = datos.get("cursos", {}).get(str(cid), {})
+        for key, it in c.get("items", {}).items():
+            if it.get("estado") in ("pendiente", "actualizado"):
+                out.append({"cid": str(cid), "curso": c.get("carpeta") or c.get("nombre_corto") or c.get("nombre", ""),
+                            "key": key, "seccion": it.get("seccion"), "titulo": it.get("titulo"),
+                            "estado": it.get("estado"), "orden": it.get("orden") or 0,
+                            "nuevo": bool(desde and (it.get("primera") or "") >= desde)})
+    out.sort(key=lambda x: (x["curso"], x["cid"], orden.get(x["seccion"], 9), x["orden"]))
+    return out
+
+
+# ---------------- vigía del tamaño de la descarga ----------------
+
+class Vigia:
+    def __init__(self, carpeta: Path, cb):
+        self._carpeta, self._cb = carpeta, cb
+        self._alto = threading.Event()
+        threading.Thread(target=self._correr, daemon=True).start()
+
+    def _correr(self):
+        previo, t = 0, time.time()
+        while not self._alto.wait(0.8):
+            total = 0
+            try:
+                for f in self._carpeta.iterdir():
+                    if f.is_file() and not f.name.startswith(("dl_", "prog_")):
+                        total += f.stat().st_size
+            except OSError:
+                continue
+            dt = max(time.time() - t, 0.1)
+            self._cb(total, max(total - previo, 0) / dt)
+            previo, t = total, time.time()
+
+    def parar(self):
+        self._alto.set()
+
+
+# ---------------- motor ----------------
+
+class Motor:
+    def __init__(self, perfil: dict, estado, emitir):
+        self.perfil = perfil
+        self.estado = estado
+        self.emitir = emitir
+        self.dir_nav = estado.dir / "navegador"
+        self.dir_tmp = estado.dir / "temporal"
+        self._q: queue.Queue = queue.Queue()
+        self._cancel = threading.Event()
+        self._pw = self._ctx = self.page = None
+        self._visible = False
+        self._prog_cache: dict[int, Path] = {}
+        self._cont = {}
+        self.ocupado = False
+        self.archivo_sesion = estado.dir / "sesion.bin"
+        self._hilo = threading.Thread(target=self._bucle, name="motor", daemon=True)
+        self._hilo.start()
+
+    # ---- control desde la interfaz
+    def tarea(self, nombre: str, *args):
+        self._q.put((nombre, args))
+
+    def cancelar(self):
+        self._cancel.set()
+
+    def cerrar(self, espera: float = 8):
+        self._cancel.set()
+        self._q.put(None)
+        self._hilo.join(espera)
+
+    # ---- bucle
+    def _bucle(self):
+        try:
+            from playwright.sync_api import sync_playwright
+            with sync_playwright() as pw:
+                self._pw = pw
+                while True:
+                    job = self._q.get()
+                    if job is None:
+                        break
+                    nombre, args = job
+                    self._cancel.clear()
+                    self.ocupado = True
+                    self.emitir("ocupado", valor=True, tarea=nombre)
+                    try:
+                        getattr(self, "_t_" + nombre)(*args)
+                    except SesionVencida:
+                        self.emitir("sesion", estado="requerida",
+                                    mensaje="La sesión del campus venció. Conecta tu cuenta de nuevo.")
+                    except Cancelado:
+                        self.emitir("aviso", mensaje="Detenido.")
+                    except Exception as e:
+                        self.emitir("error", mensaje=self._texto_error(e))
+                    finally:
+                        self.ocupado = False
+                        self.emitir("ocupado", valor=False)
+                self._cerrar_ctx()
+        except Exception as e:
+            self.emitir("error", mensaje=self._texto_error(e))
+
+    @staticmethod
+    def _texto_error(e: Exception) -> str:
+        t = str(e)
+        if "msedge" in t or "Executable doesn't exist" in t or "distribution" in t:
+            return "ATLAS·MÁSTER necesita Microsoft Edge instalado en este PC."
+        if "Target" in t and "closed" in t:
+            return "Se cerró la ventana del navegador."
+        return (type(e).__name__ + ": " + t)[:300]
+
+    def _chk(self):
+        if self._cancel.is_set():
+            raise Cancelado()
+
+    # ---- navegador
+    def _guardar_sesion(self):
+        """Edge no conserva las cookies de sesión al cerrarse; se guardan cifradas para la próxima vez."""
+        if self._ctx is None:
+            return
+        try:
+            cookies = [c for c in self._ctx.cookies()
+                       if any(d in c.get("domain", "") for d in ("unir.net", "microsoftonline.com", "live.com"))]
+            if cookies:
+                guardar_secreto(self.archivo_sesion, cookies)
+        except Exception:
+            pass
+
+    def _restaurar_sesion(self):
+        cookies = leer_secreto(self.archivo_sesion)
+        if not isinstance(cookies, list):
+            return
+        ahora_s = time.time()
+        campos = ("name", "value", "domain", "path", "expires", "httpOnly", "secure", "sameSite")
+        vigentes = [{k: c[k] for k in campos if k in c} for c in cookies
+                    if isinstance(c, dict) and c.get("name") and c.get("domain")
+                    and (c.get("expires", -1) in (-1, None) or c.get("expires", 0) > ahora_s)]
+        try:
+            if vigentes:
+                self._ctx.add_cookies(vigentes)
+        except Exception:
+            pass
+
+    def _cerrar_ctx(self):
+        if self._ctx is not None:
+            self._guardar_sesion()
+            try:
+                self._ctx.close()
+            except Exception:
+                pass
+        self._ctx = self.page = None
+
+    def _abrir(self, visible: bool):
+        self._cerrar_ctx()
+        self.dir_tmp.mkdir(parents=True, exist_ok=True)
+        for f in self.dir_tmp.iterdir():
+            if f.is_file() and not f.name.startswith("prog_"):
+                f.unlink(missing_ok=True)
+        opciones = dict(channel="msedge", headless=not visible, accept_downloads=True,
+                        downloads_path=str(self.dir_tmp), locale="es-ES")
+        if visible:
+            opciones["no_viewport"] = True
+        else:
+            opciones["viewport"] = {"width": 1366, "height": 900}
+        self._ctx = self._pw.chromium.launch_persistent_context(str(self.dir_nav), **opciones)
+        self._restaurar_sesion()
+        self.page = self._ctx.pages[0] if self._ctx.pages else self._ctx.new_page()
+        self.page.set_default_timeout(60_000)
+        self._visible = visible
+
+    def _listo(self):
+        deseado = bool(self.perfil.get("ver_navegador"))
+        if self._ctx is None or self._visible != deseado:
+            self._abrir(deseado)
+        try:
+            if self.page.is_closed():
+                self.page = self._ctx.new_page()
+        except Exception:
+            self._abrir(deseado)
+
+    def _en_login(self) -> bool:
+        u = self.page.url
+        return "login.microsoftonline.com" in u or "campusonline.unir.net/login" in u
+
+    def _ir(self, url: str):
+        self._chk()
+        self.page.goto(url, wait_until="domcontentloaded")
+        if self._en_login():
+            fin = time.time() + 15
+            while self._en_login() and time.time() < fin:
+                self.page.wait_for_timeout(500)
+            if self._en_login():
+                raise SesionVencida()
+
+    # ---- sesión
+    def _verificar(self) -> bool:
+        self._listo()
+        self.emitir("estado", texto="CONECTANDO")
+        self.page.goto(CAMPUS + "/my/", wait_until="domcontentloaded")
+        try:
+            self.page.wait_for_url(RE_MY, timeout=25_000)
+        except PWTimeout:
+            self.emitir("sesion", estado="requerida", mensaje="Conecta tu cuenta de UNIR para empezar.")
+            return False
+        usuario = ""
+        try:
+            usuario = self.page.evaluate(r"""() => {
+                const e = document.querySelector('.usermenu .usertext, .userbutton .usertext, #usernavigation .usertext');
+                return e ? e.textContent.trim() : ''; }""")
+        except Exception:
+            pass
+        self.estado.fijar("usuario", usuario)
+        self._guardar_sesion()
+        self.emitir("sesion", estado="ok", usuario=usuario)
+        return True
+
+    def _t_arranque(self):
+        if self._verificar():
+            self._t_cursos()
+            self._t_revisar_en_curso()
+
+    def _t_iniciar_sesion(self):
+        self._abrir(True)
+        self.emitir("sesion", estado="esperando",
+                    mensaje="Se abrió una ventana de Microsoft Edge. Inicia sesión allí con tu cuenta de UNIR.")
+        self.page.goto(CAMPUS + "/my/", wait_until="domcontentloaded")
+        fin = time.time() + 600
+        listo = False
+        while time.time() < fin and not listo:
+            self._chk()
+            paginas = self._ctx.pages if self._ctx else []
+            if not paginas:
+                self._cerrar_ctx()
+                self.emitir("sesion", estado="requerida", mensaje="Se cerró la ventana antes de iniciar sesión.")
+                return
+            listo = any(RE_MY.match(p.url or "") for p in paginas)
+            try:
+                paginas[-1].wait_for_timeout(1000)  # deja que Playwright procese los eventos
+            except Exception:
+                time.sleep(0.3)
+        if not listo:
+            self._cerrar_ctx()
+            self.emitir("sesion", estado="requerida", mensaje="Pasaron 10 minutos sin iniciar sesión.")
+            return
+        time.sleep(2)
+        self._cerrar_ctx()
+        if self._verificar():
+            self._t_cursos()
+            self._t_revisar_en_curso()
+
+    def _t_cerrar_sesion(self):
+        self._cerrar_ctx()
+        shutil.rmtree(self.dir_nav, ignore_errors=True)
+        self.archivo_sesion.unlink(missing_ok=True)
+        self.estado.fijar("usuario", "")
+        self.emitir("sesion", estado="requerida", mensaje="Sesión cerrada en este PC.")
+
+    # ---- materias
+    def _t_cursos(self):
+        self._listo()
+        self.emitir("estado", texto="LEYENDO MATERIAS")
+        if not RE_MY.match(self.page.url or ""):
+            self._ir(CAMPUS + "/my/")
+        datos = None
+        try:
+            datos = self.page.evaluate(r"""async () => {
+                const sk = M.cfg.sesskey, out = {};
+                const fn = 'core_course_get_enrolled_courses_by_timeline_classification';
+                for (const c of ['inprogress', 'future', 'past']) {
+                    const r = await fetch(M.cfg.wwwroot + '/lib/ajax/service.php?sesskey=' + sk + '&info=' + fn, {
+                        method: 'POST', headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify([{index: 0, methodname: fn,
+                            args: {offset: 0, limit: 0, classification: c, sort: 'fullname'}}])});
+                    const j = await r.json();
+                    if (!j[0] || j[0].error) throw new Error('ajax');
+                    out[c] = j[0].data.courses.map(x => ({id: x.id, nombre: x.fullname,
+                        categoria: x.coursecategory || '', inicio: x.startdate, fin: x.enddate}));
+                }
+                return out; }""")
+        except Exception:
+            datos = None
+        if not datos:
+            # Plan B: los enlaces de la página de inicio, sin estado.
+            self.page.wait_for_timeout(2500)
+            lista = self.page.evaluate(r"""() => { const r = {};
+                document.querySelectorAll('a[href*="/course/view.php"]').forEach(a => {
+                    const m = a.href.match(/[?&]id=(\d+)/); if (!m) return;
+                    const t = (a.innerText || a.title || '').trim().replace(/\s+/g, ' ');
+                    if (!r[m[1]] || t.length > r[m[1]].length) r[m[1]] = t; });
+                return Object.entries(r).map(([id, nombre]) => ({id: +id, nombre, categoria: ''})); }""")
+            datos = {"sin_clasificar": lista}
+        with self.estado.lock:
+            if "sin_clasificar" in datos:
+                for cur in self.estado.datos["cursos"].values():
+                    cur.pop("visto_en_inicio", None)
+            for clasif, lista in datos.items():
+                for c in lista:
+                    cur = self.estado.curso(c["id"])
+                    if clasif in CLASIF or not cur.get("nombre"):
+                        if c.get("nombre"):
+                            cur.update(nombre=c["nombre"], nombre_corto=nombre_curso(c["nombre"]))
+                    if clasif in CLASIF:
+                        cur.update(categoria=c.get("categoria", ""), estado=CLASIF[clasif],
+                                   inicio=c.get("inicio"), fin=c.get("fin"))
+                    else:  # plan B: conserva lo que se sabía de antes
+                        cur.setdefault("estado", "sin_clasificar")
+                        cur["visto_en_inicio"] = True
+            asignar_carpetas(self.estado.datos["cursos"])
+            self.estado.guardar()
+        if "sin_clasificar" in datos:
+            self.emitir("aviso", mensaje="No se pudo leer la clasificación de UNIR. Se muestran las materias de la página de inicio.")
+        self.emitir("cursos", cursos=resumen_cursos(self.estado.copia()))
+
+    def _secciones(self, cid: int) -> dict[str, str]:
+        self._ir(f"{CAMPUS}/course/view.php?id={int(cid)}")
+        self.page.wait_for_timeout(1200)
+        mapa = self.page.evaluate(r"""() => { const r = {};
+            document.querySelectorAll('a[href*="/mod/lti/view.php"]').forEach(a => {
+                const t = a.textContent.trim().replace(/\s+/g, ' ');
+                const m = a.href.match(/[?&]id=(\d+)/);
+                if (t && m && !(t in r)) r[t] = m[1]; });
+            return r; }""")
+        return {t: f"{CAMPUS}/mod/lti/launch.php?id={int(mid)}" for t, mid in mapa.items()}
+
+    def _carpeta_curso(self, cur: dict) -> Path:
+        return carpeta_de(self.perfil["carpeta"], cur)
+
+    # ---- revisión
+    def _t_revisar_en_curso(self):
+        datos = self.estado.copia()
+        ids = [cid for cid, c in datos["cursos"].items() if c.get("estado") == "en_curso"]
+        if not ids:  # sin clasificación: las materias que muestra la página de inicio
+            ids = [cid for cid, c in datos["cursos"].items()
+                   if c.get("estado") == "sin_clasificar" and c.get("visto_en_inicio")]
+        self._t_escanear(ids, True)
+
+    def _t_escanear(self, ids: list[str], automatico: bool = False):
+        self._listo()
+        desde = ahora()
+        for n, cid in enumerate(ids, 1):
+            self._chk()
+            cur = self.estado.curso(cid)
+            nombre = cur.get("nombre_corto") or f"Curso {cid}"
+            self.emitir("revision", cid=str(cid), nombre=nombre, paso=n, total=len(ids))
+            try:
+                self._escanear_curso(int(cid), desde, automatico)
+            except (SesionVencida, Cancelado):
+                raise
+            except Exception as e:
+                self.emitir("aviso", mensaje=f"{nombre}: no se pudo revisar ({self._texto_error(e)})")
+        datos = self.estado.copia()
+        self.emitir("cursos", cursos=resumen_cursos(datos))
+        self.emitir("novedades", items=pendientes(datos, [str(i) for i in ids], desde),
+                    automatico=automatico, revisados=len(ids))
+
+    def _prog_reciente(self, cur: dict) -> bool:
+        """La programación ya está en archivo y se revisó hace menos de PROG_CADA_HORAS."""
+        it = cur.get("items", {}).get("prog")
+        if not it or it.get("estado") != "descargado" or not cur.get("prog_revisada"):
+            return False
+        try:
+            from datetime import datetime
+            horas = (datetime.now() - datetime.fromisoformat(cur["prog_revisada"])).total_seconds() / 3600
+        except ValueError:
+            return False
+        return 0 <= horas < PROG_CADA_HORAS
+
+    def _escanear_curso(self, cid: int, desde: str, automatico: bool = False):
+        mapa = self._secciones(cid)
+        cur = self.estado.curso(cid)
+        raiz = self._carpeta_curso(cur)
+        for k, etq, carp, _lado in SECCIONES:
+            self._chk()
+            url = mapa.get(etq)
+            if not url:
+                continue
+            if k == "programacion" and automatico and self._prog_reciente(cur):
+                continue
+            self.emitir("estado", texto=f"REVISANDO {etq.upper()}")
+            encontrados = getattr(self, "_listar_" + k)(cid, url)
+            carpeta = raiz / carp
+            with self.estado.lock:
+                items = cur.setdefault("items", {})
+                if k == "programacion" and encontrados and encontrados[0].get("firma"):
+                    cur["prog_revisada"] = desde
+                vistos = {it["key"] for it in encontrados}
+                if encontrados:
+                    # Lo que desapareció del campus y no se había descargado deja de ofrecerse.
+                    for key in [key for key, it in items.items()
+                                if it.get("seccion") == k and key not in vistos
+                                and it.get("estado") in ("pendiente", "sin_grabacion", "actualizado")
+                                and not buscar_existente(carpeta, it.get("base") or "")]:
+                        del items[key]
+                for orden, it in enumerate(encontrados):
+                    prev = items.get(it["key"])
+                    if prev is None:
+                        prev = items[it["key"]] = {"seccion": k, "primera": desde,
+                                                   "estado": "pendiente", "archivo": None, "firma": None}
+                    prev.update(titulo=it["titulo"], base=it["base"], orden=orden, visto=desde,
+                                url=it.get("url"), firma_remota=it.get("firma"),
+                                original=it.get("original"), ocurrencia=it.get("ocurrencia", 0))
+                    if not it.get("disponible", True):
+                        if prev["estado"] != "descargado":
+                            prev["estado"] = "sin_grabacion"
+                        continue
+                    if prev["estado"] == "sin_grabacion":
+                        prev["estado"] = "pendiente"
+                    existente = buscar_existente(carpeta, it["base"])
+                    if prev["estado"] in ("descargado", "actualizado") and not existente:
+                        prev.update(estado="pendiente", archivo=None)
+                    elif prev["estado"] == "pendiente" and existente:
+                        prev.update(estado="descargado", archivo=self._rel(existente), firma=it.get("firma"))
+                    elif prev["estado"] == "descargado" and it.get("firma"):
+                        if cambio_real(prev.get("firma"), it["firma"]):
+                            prev["estado"] = "actualizado"
+                        elif not misma_clase(prev.get("firma"), it["firma"]) or prev["firma"][:2] in ("b:", "u:"):
+                            prev["firma"] = it["firma"]
+                cur["revisado"] = desde
+                self.estado.guardar()
+
+    def _rel(self, ruta: Path) -> str:
+        try:
+            return str(ruta.relative_to(Path(self.perfil["carpeta"])))
+        except ValueError:
+            return str(ruta)
+
+    def _listar_programacion(self, cid: int, url: str) -> list[dict]:
+        self._ir(url)
+        try:
+            self.page.wait_for_selector("#btnGeneraPdf", timeout=45_000)
+        except PWTimeout:
+            return []
+        tmp = self._clic_descarga(lambda: self.page.click("#btnGeneraPdf"), 90, ".pdf")
+        if not tmp:
+            return [{"key": "prog", "titulo": "Programación semanal", "base": "Programación semanal"}]
+        fijo = self.dir_tmp / f"prog_{cid}{tmp.suffix}"
+        os.replace(tmp, fijo)
+        self._prog_cache[cid] = fijo
+        return [{"key": "prog", "titulo": "Programación semanal", "base": "Programación semanal",
+                 "firma": firma_pdf(fijo)}]
+
+    def _firma_remota(self, url: str) -> str:
+        try:
+            r = self._ctx.request.fetch(url, method="HEAD", timeout=20_000)
+            if r.ok:
+                h = r.headers
+                v = h.get("etag") or h.get("last-modified") or h.get("content-length")
+                if v:
+                    return "h:" + v
+        except Exception:
+            pass
+        return "u:" + hashlib.sha1(url.encode()).hexdigest()[:16]
+
+    def _temas_en_pagina(self) -> list[dict]:
+        return self.page.evaluate(r"""() => [...document.querySelectorAll('a[title="Descargar PDF del tema"]')]
+            .map(a => { const h = a.closest('header'); const t = h && h.querySelector('h1.table-title');
+                        return {titulo: t ? t.innerText.trim() : '', href: a.href}; })""")
+
+    def _listar_temario(self, cid: int, url: str) -> list[dict]:
+        self._ir(url)
+        try:
+            self.page.wait_for_selector('a[title="Descargar PDF del tema"]', timeout=45_000)
+        except PWTimeout:
+            return []
+        out, vistos = [], set()
+        for i, t in enumerate(self._temas_en_pagina(), 1):
+            key, base = base_tema(t["titulo"], i)
+            if key in vistos:
+                continue
+            vistos.add(key)
+            out.append({"key": key, "titulo": base, "base": base, "url": t["href"],
+                        "firma": self._firma_remota(t["href"])})
+        return out
+
+    def _titulos_videos(self) -> list[str]:
+        return self.page.evaluate(r"""() => [...document.querySelectorAll('button.video-playlist-item-container')]
+            .map(b => { const h = b.querySelector('h3.video-title'); return h ? h.innerText.trim() : ''; })""")
+
+    def _listar_audiovisuales(self, cid: int, url: str) -> list[dict]:
+        self._ir(url)
+        try:
+            self.page.wait_for_selector("button.video-playlist-item-container", timeout=45_000)
+        except PWTimeout:
+            return []
+        self.page.wait_for_timeout(1500)
+        out, veces = [], {}
+        for t in self._titulos_videos():
+            if t:
+                n = veces[t] = veces.get(t, 0) + 1
+                extra = f" ({n})" if n > 1 else ""
+                out.append({"key": "av:" + t + (f"#{n}" if n > 1 else ""), "titulo": t + extra,
+                            "base": limpiar(t + extra), "original": t, "ocurrencia": n - 1})
+        return out
+
+    def _sesiones_en_pagina(self) -> list[dict]:
+        return self.page.evaluate(r"""() => [...document.querySelectorAll('.session-box')].map(b => ({
+            textos: [...b.querySelectorAll('*')]
+                .filter(e => e.children.length === 0 && e.innerText && e.innerText.trim())
+                .map(e => e.innerText.trim()),
+            descargas: [...b.querySelectorAll('button.dropdown-toggle')].some(x => /Descargas/.test(x.innerText))
+        }))""")
+
+    def _listar_clases(self, cid: int, url: str) -> list[dict]:
+        self._ir(url)
+        try:
+            self.page.wait_for_selector(".session-box", timeout=45_000)
+        except PWTimeout:
+            return []
+        self.page.wait_for_timeout(2000)
+        out, vistos = [], set()
+        for s in self._sesiones_en_pagina():
+            base = base_clase(s["textos"])
+            if base in vistos:
+                continue
+            vistos.add(base)
+            out.append({"key": "clase:" + base, "titulo": base, "base": base, "disponible": s["descargas"]})
+        return out
+
+    # ---- descargas
+    def _clic_descarga(self, accion, espera: int, ext_defecto: str, progreso=None) -> Path | None:
+        """Hace clic y devuelve el archivo descargado (en la carpeta temporal), venga en esta pestaña o en otra."""
+        descargas, nuevas = [], []
+
+        def on_dl(d):
+            descargas.append(d)
+
+        def on_page(p):
+            nuevas.append(p)
+            p.on("download", on_dl)
+
+        page, ctx = self.page, self._ctx
+        page.on("download", on_dl)
+        ctx.on("page", on_page)
+        try:
+            accion()
+            fin = time.time() + espera
+            while not descargas and time.time() < fin:
+                self._chk()
+                page.wait_for_timeout(400)
+        finally:
+            page.remove_listener("download", on_dl)
+            ctx.remove_listener("page", on_page)
+        destino = None
+        try:
+            if descargas:
+                d = descargas[0]
+                ext = Path(d.suggested_filename or "").suffix or ext_defecto
+                vigia = Vigia(self.dir_tmp, progreso) if progreso else None
+                try:
+                    origen = d.path()
+                finally:
+                    if vigia:
+                        vigia.parar()
+                if d.failure():
+                    raise RuntimeError(f"descarga fallida: {d.failure()}")
+                destino = self.dir_tmp / f"dl_{uuid.uuid4().hex}{ext}"
+                shutil.move(str(origen), destino)
+            else:
+                for p in nuevas:
+                    url = p.url or ""
+                    if not url.startswith("https://"):
+                        continue
+                    cab = ctx.request.fetch(url, method="HEAD", timeout=30_000)
+                    tipo = cab.headers.get("content-type", "")
+                    if not cab.ok or not any(x in tipo for x in ("pdf", "video", "octet-stream")):
+                        continue
+                    largo = int(cab.headers.get("content-length") or 0)
+                    if not largo or largo > VIDEO_MAX_MEMORIA:
+                        raise RuntimeError("el campus no entregó el video como descarga")
+                    r = ctx.request.get(url, timeout=900_000)
+                    tipo = r.headers.get("content-type", "")
+                    if r.ok and any(x in tipo for x in ("pdf", "video", "octet-stream")):
+                        ext = ".pdf" if "pdf" in tipo else ext_defecto
+                        destino = self.dir_tmp / f"dl_{uuid.uuid4().hex}{ext}"
+                        destino.write_bytes(r.body())
+                        break
+        finally:
+            for p in nuevas:
+                try:
+                    p.close()
+                except Exception:
+                    pass
+        return destino
+
+    def _progreso(self, titulo: str):
+        def cb(total, vel):
+            self.emitir("descarga", fase="progreso", titulo=titulo,
+                        mb=round(total / 1_048_576, 1), vel=round(vel / 1_048_576, 2))
+        return cb
+
+    def _empezar(self, item: dict):
+        self._chk()
+        self._cont["i"] += 1
+        self.emitir("descarga", fase="inicio", titulo=item.get("titulo"),
+                    i=self._cont["i"], n=self._cont["n"])
+
+    def _guardar(self, cid: int, key: str, tmp: Path | None, carpeta: Path):
+        cur = self.estado.curso(cid)
+        item = cur["items"][key]
+        if not tmp:
+            self._cont["fallas"].append(item.get("titulo"))
+            self.emitir("descarga", fase="error", titulo=item.get("titulo"))
+            return
+        carpeta.mkdir(parents=True, exist_ok=True)
+        final = carpeta / f"{ajustar_base(carpeta, item['base'])}{tmp.suffix}"
+        parcial = final.with_name(final.name + ".part")
+        shutil.move(str(tmp), parcial)       # puede ser otro disco: primero se copia completo
+        for viejo in mismos_archivos(carpeta, item["base"]):
+            if viejo != final:
+                viejo.unlink(missing_ok=True)
+        os.replace(parcial, final)
+        with self.estado.lock:
+            item.update(estado="descargado", archivo=self._rel(final), descargado=ahora(),
+                        firma=item.get("firma_remota") or item.get("firma"))
+            self.estado.guardar()
+        self._cont["ok"] += 1
+        self.emitir("descarga", fase="fin", titulo=item.get("titulo"), i=self._cont["i"], n=self._cont["n"])
+
+    def _fallo(self, item: dict, e: Exception):
+        self._cont["fallas"].append(item.get("titulo"))
+        self.emitir("descarga", fase="error", titulo=item.get("titulo"), mensaje=self._texto_error(e))
+
+    def _t_descargar(self, pedidos: list[dict]):
+        self._listo()
+        por_curso: dict[str, list[str]] = {}
+        total = 0
+        with self.estado.lock:
+            for p in pedidos:
+                c = self.estado.datos["cursos"].get(str(p["cid"]), {})
+                if str(p["key"]) in c.get("items", {}):
+                    por_curso.setdefault(str(p["cid"]), []).append(str(p["key"]))
+                    total += 1
+        self._cont = {"i": 0, "n": total, "ok": 0, "fallas": []}
+        try:
+            for cid, keys in por_curso.items():
+                cur = self.estado.curso(cid)
+                mapa = None
+                for k, etq, carp, _lado in SECCIONES:
+                    sel = [key for key in keys if cur.get("items", {}).get(key, {}).get("seccion") == k]
+                    if not sel:
+                        continue
+                    if mapa is None:
+                        mapa = self._secciones(int(cid))
+                    url = mapa.get(etq)
+                    carpeta = self._carpeta_curso(cur) / carp
+                    if not url:
+                        for key in sel:
+                            self._cont["i"] += 1
+                            self._fallo(cur["items"][key], RuntimeError("la sección ya no aparece"))
+                        continue
+                    antes = self._cont["i"]
+                    try:
+                        getattr(self, "_bajar_" + k)(int(cid), url, carpeta, sel)
+                    except (SesionVencida, Cancelado):
+                        raise
+                    except Exception as e:  # la sección no cargó: cuenta como falla lo que faltaba
+                        hechos = self._cont["i"] - antes
+                        for key in sel[hechos:]:
+                            self._cont["i"] += 1
+                            self._fallo(cur["items"][key], e)
+        finally:
+            datos = self.estado.copia()
+            self.emitir("cursos", cursos=resumen_cursos(datos))
+            self.emitir("descarga_fin", ok=self._cont["ok"], n=self._cont["n"], fallas=self._cont["fallas"])
+
+    def _bajar_programacion(self, cid, url, carpeta, keys):
+        item = self.estado.curso(cid)["items"][keys[0]]
+        self._empezar(item)
+        try:
+            tmp = self._prog_cache.pop(cid, None)
+            if not (tmp and tmp.exists()):
+                self._ir(url)
+                self.page.wait_for_selector("#btnGeneraPdf", timeout=45_000)
+                tmp = self._clic_descarga(lambda: self.page.click("#btnGeneraPdf"), 90, ".pdf")
+            if tmp:
+                with self.estado.lock:
+                    item["firma_remota"] = firma_pdf(tmp)
+            self._guardar(cid, keys[0], tmp, carpeta)
+        except (SesionVencida, Cancelado):
+            raise
+        except Exception as e:
+            self._fallo(item, e)
+
+    def _bajar_temario(self, cid, url, carpeta, keys):
+        self._ir(url)  # renueva la sesión de cms.unir.net y los enlaces
+        try:
+            self.page.wait_for_selector('a[title="Descargar PDF del tema"]', timeout=45_000)
+            actuales = {}
+            for i, t in enumerate(self._temas_en_pagina(), 1):
+                actuales.setdefault(base_tema(t["titulo"], i)[0], t["href"])
+        except PWTimeout:
+            actuales = {}
+        items = self.estado.curso(cid)["items"]
+        for key in keys:
+            item = items[key]
+            self._empezar(item)
+            try:
+                href = actuales.get(key) or item.get("url")
+                if not href or not href.startswith("https://"):
+                    raise RuntimeError("enlace no disponible")
+                r = self._ctx.request.get(href, timeout=600_000)
+                if not r.ok:
+                    raise RuntimeError(f"HTTP {r.status}")
+                cuerpo = r.body()
+                if not cuerpo.lstrip()[:5].startswith(b"%PDF"):
+                    raise RuntimeError("el campus no devolvió un PDF (¿sesión vencida?)")
+                tmp = self.dir_tmp / f"dl_{uuid.uuid4().hex}.pdf"
+                tmp.write_bytes(cuerpo)
+                self._guardar(cid, key, tmp, carpeta)
+            except (SesionVencida, Cancelado):
+                raise
+            except Exception as e:
+                self._fallo(item, e)
+
+    def _bajar_audiovisuales(self, cid, url, carpeta, keys):
+        self._ir(url)
+        sel = "button.video-playlist-item-container"
+        self.page.wait_for_selector(sel, timeout=45_000)
+        self.page.wait_for_timeout(1500)
+        items = self.estado.curso(cid)["items"]
+        for key in keys:
+            item = items[key]
+            self._empezar(item)
+            try:
+                original = item.get("original") or item["titulo"]
+                posiciones = [n for n, t in enumerate(self._titulos_videos()) if t == original]
+                oc = item.get("ocurrencia") or 0
+                if oc >= len(posiciones):
+                    raise RuntimeError("el video ya no aparece en la lista")
+                self.page.locator(sel).nth(posiciones[oc]).click()
+                self.page.wait_for_timeout(3000)
+                boton = self.page.locator("button", has_text="Descargar video").first
+                tmp = self._clic_descarga(boton.click, 300, ".mp4", self._progreso(item["titulo"]))
+                self._guardar(cid, key, tmp, carpeta)
+            except (SesionVencida, Cancelado):
+                raise
+            except Exception as e:
+                self._fallo(item, e)
+
+    def _bajar_clases(self, cid, url, carpeta, keys):
+        self._ir(url)
+        self.page.wait_for_selector(".session-box", timeout=45_000)
+        self.page.wait_for_timeout(2000)
+        items = self.estado.curso(cid)["items"]
+        for key in keys:
+            item = items[key]
+            self._empezar(item)
+            try:
+                bases = [base_clase(s["textos"]) for s in self._sesiones_en_pagina()]
+                if item["base"] not in bases:
+                    raise RuntimeError("la sesión ya no aparece en la lista")
+                caja = self.page.locator(".session-box").nth(bases.index(item["base"]))
+                caja.locator("button.dropdown-toggle", has_text="Descargas").first.click()
+                opcion = caja.locator("button.dropdown-item", has_text="Descargar grabación").first
+                try:
+                    tmp = self._clic_descarga(opcion.click, 300, ".mp4", self._progreso(item["titulo"]))
+                finally:
+                    try:
+                        self.page.keyboard.press("Escape")
+                    except Exception:
+                        pass
+                self._guardar(cid, key, tmp, carpeta)
+            except (SesionVencida, Cancelado):
+                raise
+            except Exception as e:
+                self._fallo(item, e)

@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ATLAS·MÁSTER</title>
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<svg width="0" height="0" class="oculto" aria-hidden="true">
+  <defs>
+    <symbol id="carrete" viewBox="0 0 100 100">
+      <circle cx="50" cy="50" r="46" fill="none" stroke="currentColor" stroke-width="4"/>
+      <circle cx="50" cy="50" r="14" fill="none" stroke="currentColor" stroke-width="4"/>
+      <g stroke="currentColor" stroke-width="6" stroke-linecap="square">
+        <line x1="50" y1="36" x2="50" y2="10"/>
+        <line x1="62.1" y1="57" x2="84.6" y2="70"/>
+        <line x1="37.9" y1="57" x2="15.4" y2="70"/>
+      </g>
+    </symbol>
+  </defs>
+</svg>
+
+<header class="frente">
+  <div class="marca">
+    <img src="logo.svg" alt="" width="52" height="52">
+    <div>
+      <h1>ATLAS·MÁSTER</h1>
+      <p class="submarca">ARCHIVO DE CLASES · CAMPUS UNIR</p>
+    </div>
+  </div>
+  <div class="vfd" role="status" aria-live="polite">
+    <span class="vfd-texto" id="vfd">LISTO</span>
+    <span class="vfd-contador" title="Piezas nuevas encontradas"><small>NUEVO</small><b id="contador">000</b></span>
+  </div>
+  <div class="cinta-actual" id="cintaActual" hidden>
+    <span class="etq">CINTA</span>
+    <strong id="nombrePerfil"></strong>
+    <span id="usuario" class="usuario"></span>
+  </div>
+</header>
+
+<main id="app">
+  <!-- Pantalla de perfiles -->
+  <section id="pPerfiles" class="pantalla perfiles" hidden>
+    <h2 class="rotulo">Elige tu cinta</h2>
+    <div class="fila-nota">
+      <p class="nota">Cada cinta es una cuenta de UNIR con su propia carpeta. Pueden convivir varias en este PC.</p>
+      <button type="button" class="tecla" data-manual>Manual</button>
+    </div>
+    <div id="listaPerfiles" class="casetes"></div>
+    <form id="formPerfil" class="ficha" autocomplete="off">
+      <h3>Cinta nueva</h3>
+      <label for="fNombre">Nombre que verás en la etiqueta</label>
+      <input id="fNombre" maxlength="40" required placeholder="Ej.: Fredy, máster IA">
+      <label>Carpeta donde se guarda el material</label>
+      <div class="fila-carpeta">
+        <output id="fCarpeta" class="ruta">Sin elegir</output>
+        <button type="button" class="tecla" id="bElegir">Elegir…</button>
+      </div>
+      <p class="error-form" id="fError" role="alert"></p>
+      <button type="submit" class="tecla tecla-rec"><span aria-hidden="true">●</span> Crear cinta</button>
+    </form>
+  </section>
+
+  <!-- Pantalla principal -->
+  <section id="pPrincipal" class="pantalla principal" hidden>
+    <nav class="selector" aria-label="Estado de las materias">
+      <p class="etq">SELECTOR</p>
+      <div class="teclas" role="group">
+        <button class="tecla tecla-larga" data-filtro="en_curso" aria-pressed="true">En curso <b data-n="en_curso">0</b></button>
+        <button class="tecla tecla-larga" data-filtro="por_cursar" aria-pressed="false">Por cursar <b data-n="por_cursar">0</b></button>
+        <button class="tecla tecla-larga" data-filtro="cursada" aria-pressed="false">Cursadas <b data-n="cursada">0</b></button>
+        <button class="tecla tecla-larga" data-filtro="sin_clasificar" aria-pressed="false" hidden>Sin clasificar <b data-n="sin_clasificar">0</b></button>
+      </div>
+      <p class="etq">FUNCIONES</p>
+      <div class="teclas">
+        <button class="tecla tecla-larga" id="bRevisarTodo">Revisar en curso</button>
+        <button class="tecla tecla-larga" id="bCarpeta">Abrir carpeta</button>
+        <button class="tecla tecla-larga" id="bAjustes" aria-expanded="false" aria-controls="ajustes">Ajustes</button>
+        <button class="tecla tecla-larga" data-manual>Manual</button>
+      </div>
+    </nav>
+
+    <div class="tablero">
+      <div class="alerta" id="alerta" role="alert" hidden>
+        <span id="alertaTexto"></span>
+        <button class="cerrar" id="bCerrarAlerta" aria-label="Cerrar aviso">×</button>
+      </div>
+
+      <div class="panel-sesion" id="panelSesion" hidden>
+        <p class="etq">ENTRADA</p>
+        <h2>Conecta tu cuenta de UNIR</h2>
+        <p id="sesionTexto">Se abrirá una ventana de Microsoft Edge. Inicia sesión allí con tu correo de UNIR. ATLAS·MÁSTER no ve ni guarda tu contraseña.</p>
+        <button class="tecla tecla-rec" id="bConectar"><span aria-hidden="true">●</span> Conectar</button>
+      </div>
+
+      <div id="vLista" class="vista">
+        <div id="listaCursos" class="lista-cursos"></div>
+      </div>
+
+      <div id="vDetalle" class="vista" hidden>
+        <div class="detalle-cabeza">
+          <button class="tecla" id="bVolver"><span aria-hidden="true">◂</span> Volver</button>
+          <div>
+            <p class="etq" id="dCategoria"></p>
+            <h2 id="dNombre"></h2>
+            <p class="nota" id="dRevisado"></p>
+          </div>
+        </div>
+        <div class="detalle-acciones">
+          <button class="tecla" id="bRevisarCurso">Revisar esta materia</button>
+          <button class="tecla tecla-rec" id="bGrabarSel"><span aria-hidden="true">●</span> Grabar selección <b id="nSel">0</b></button>
+          <button class="tecla" id="bCarpetaCurso">Abrir carpeta</button>
+        </div>
+        <div class="lados">
+          <section class="lado" aria-labelledby="ladoA"><h3 id="ladoA"><span>LADO A</span> Programación y temario</h3><div id="dLadoA"></div></section>
+          <section class="lado" aria-labelledby="ladoB"><h3 id="ladoB"><span>LADO B</span> Audiovisuales y clases</h3><div id="dLadoB"></div></section>
+        </div>
+      </div>
+    </div>
+
+    <aside class="ajustes" id="ajustes" hidden aria-label="Ajustes">
+      <h3>Ajustes</h3>
+      <p class="etq">CARPETA</p>
+      <output id="aCarpeta" class="ruta"></output>
+      <button class="tecla" id="bCambiarCarpeta">Cambiar carpeta</button>
+      <p class="nota">Lo que ya descargaste se queda en la carpeta anterior.</p>
+      <p class="etq">NAVEGADOR</p>
+      <label class="interruptor"><input type="checkbox" id="aVer"><span></span> Mostrar Edge mientras trabaja</label>
+      <p class="etq">CUENTA</p>
+      <button class="tecla" id="bDesconectar">Cerrar sesión de UNIR</button>
+      <button class="tecla" id="bOtraCinta">Cambiar de cinta</button>
+      <p class="etq">VERSIÓN</p>
+      <p class="nota">ATLAS·MÁSTER <span id="aVersion"></span></p>
+      <button class="tecla" id="bBuscarVersion">Buscar actualizaciones</button>
+      <p class="nota" id="aVersionEstado"></p>
+    </aside>
+  </section>
+
+  <!-- Novedades -->
+  <div class="velo" id="modal" hidden>
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="mTitulo">
+      <p class="etq">CINTA NUEVA</p>
+      <h2 id="mTitulo">Material nuevo</h2>
+      <p class="nota" id="mNota"></p>
+      <label class="todo"><input type="checkbox" id="mTodo" checked> Marcar todo</label>
+      <div class="m-lista" id="mLista"></div>
+      <div class="m-botones">
+        <button class="tecla" id="bAhoraNo">Ahora no</button>
+        <button class="tecla tecla-rec" id="bGrabarNov"><span aria-hidden="true">●</span> Grabar <b id="mN">0</b></button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Versión nueva -->
+  <div class="velo" id="vVersion" hidden>
+    <section class="modal modal-version" role="dialog" aria-modal="true" aria-labelledby="vTitulo">
+      <p class="etq">VERSIÓN NUEVA</p>
+      <h2 id="vTitulo">ATLAS·MÁSTER</h2>
+      <p class="nota" id="vNota"></p>
+      <pre class="v-notas" id="vNotas"></pre>
+      <p class="v-estado" id="vEstado" role="status" aria-live="polite"></p>
+      <div class="m-botones">
+        <button class="tecla" id="bVerPagina">Ver en GitHub</button>
+        <button class="tecla" id="bVersionLuego">Más tarde</button>
+        <button class="tecla tecla-rec" id="bActualizar"><span aria-hidden="true">●</span> Actualizar</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Manual -->
+  <div class="velo" id="vManual" hidden>
+    <section class="modal modal-manual" role="dialog" aria-modal="true" aria-label="Manual de ATLAS·MÁSTER">
+      <div class="manual-cabeza">
+        <p class="etq">MANUAL</p>
+        <button class="tecla" id="bCerrarManual">Cerrar</button>
+      </div>
+      <iframe id="fManual" title="Manual de ATLAS·MÁSTER"></iframe>
+    </section>
+  </div>
+</main>
+
+<footer class="pletina">
+  <div class="ventana-cinta" aria-hidden="true">
+    <svg class="carrete"><use href="#carrete"/></svg>
+    <span class="cinta"></span>
+    <svg class="carrete"><use href="#carrete"/></svg>
+  </div>
+  <div class="vu" aria-hidden="true">
+    <svg viewBox="0 0 120 64">
+      <path d="M12 56 A50 50 0 0 1 108 56" fill="none" stroke="#3A3128" stroke-width="2"/>
+      <path d="M86 22 A50 50 0 0 1 108 56" fill="none" stroke="#E8452C" stroke-width="4"/>
+      <g stroke="#1B1712" stroke-width="2">
+        <line x1="12" y1="56" x2="18" y2="52"/><line x1="25" y1="31" x2="30" y2="35"/>
+        <line x1="60" y1="6" x2="60" y2="13"/><line x1="95" y1="31" x2="90" y2="35"/>
+      </g>
+      <text x="60" y="50" text-anchor="middle">MB/s</text>
+      <line id="aguja" x1="60" y1="60" x2="60" y2="12" stroke="#E8452C" stroke-width="2" transform="rotate(-62 60 60)"/>
+      <circle cx="60" cy="60" r="4" fill="#1B1712"/>
+    </svg>
+  </div>
+  <div class="pletina-texto">
+    <p id="pletinaLinea">EN ESPERA</p>
+    <p id="pletinaDetalle" class="nota"></p>
+  </div>
+  <div class="pletina-acciones">
+    <button class="tecla tecla-stop" id="bDetener" disabled><span aria-hidden="true">■</span> Detener</button>
+  </div>
+  <p class="credito">Desarrollada por Fredy Leonardo Martínez Rodríguez - 2026</p>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
