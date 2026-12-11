@@ -38,6 +38,7 @@ PROG_CADA_HORAS = 20    # la revisión automática regenera la programación com
 VIDEO_MAX_MEMORIA = 400 * 1_048_576
 VIGILANTE_DETENER = 20    # segundos que se espera a Detener antes de cerrar Edge a la fuerza
 DESCARGA_SIN_AVANCE = 180  # segundos sin recibir datos antes de dar una descarga por perdida
+REINTENTOS_MAX = 5         # intentos fallidos tras los que la revisión automática deja de reintentar
 IGNORAR_CLASE = re.compile(r"^(Duración|Impartidor|He visto|No has|Has asistido|Ver grabación|Descarga)")
 
 
@@ -297,7 +298,7 @@ def detalle_curso(datos: dict, cid: str) -> dict | None:
     secciones = []
     for k, etq, carpeta, lado in SECCIONES:
         propias = [dict(it, key=key) for key, it in c.get("items", {}).items() if it.get("seccion") == k]
-        items = [{x: it.get(x) for x in ("key", "titulo", "estado", "primera", "descargado", "orden", "reproducido")}
+        items = [{x: it.get(x) for x in ("key", "titulo", "estado", "primera", "descargado", "orden", "reproducido", "fallos")}
                  for it in orden_para_ver(k, propias)]
         secciones.append({"clave": k, "nombre": etq, "lado": lado, "items": items})
     return {"id": str(cid), "nombre": c.get("nombre_corto") or c.get("nombre"),
@@ -313,6 +314,14 @@ def orden_para_ver(seccion: str, items: list[dict]) -> list[dict]:
         return sorted(items, key=lambda it: ((it.get("base") or "").startswith("sin-fecha"),
                                              it.get("base") or "", it.get("orden") or 0))
     return sorted(items, key=lambda it: (it.get("orden") is None, it.get("orden") or 0, it.get("titulo") or ""))
+
+
+def para_reintentar(datos: dict, ids: list[str]) -> list[dict]:
+    """Piezas cuya descarga falló y que la revisión automática vuelve a intentar sola."""
+    return [{"cid": str(cid), "key": key}
+            for cid in ids
+            for key, it in datos.get("cursos", {}).get(str(cid), {}).get("items", {}).items()
+            if it.get("estado") in ("pendiente", "actualizado") and 0 < (it.get("fallos") or 0) < REINTENTOS_MAX]
 
 
 def pendientes(datos: dict, ids: list[str], desde: str | None = None) -> list[dict]:
@@ -833,6 +842,13 @@ class Motor:
                     raise Cancelado()
                 self.emitir("aviso", mensaje=f"{nombre}: no se pudo revisar ({self._texto_error(e)})")
         datos = self.estado.copia()
+        reintentar = para_reintentar(datos, [str(i) for i in ids]) if automatico else []
+        if reintentar:
+            n = len(reintentar)
+            self._log(f"reintento automático de {n} descargas fallidas")
+            self.emitir("aviso", mensaje=f"Reintentando {n} {'descarga que falló' if n == 1 else 'descargas que fallaron'} antes.")
+            self._t_descargar(reintentar)
+            datos = self.estado.copia()
         self.emitir("cursos", cursos=resumen_cursos(datos))
         self.emitir("novedades", items=pendientes(datos, [str(i) for i in ids], desde),
                     automatico=automatico, revisados=len(ids))
@@ -1148,11 +1164,15 @@ class Motor:
         with self.estado.lock:
             item.update(estado="descargado", archivo=self._rel(final), descargado=ahora(),
                         firma=item.get("firma_remota") or item.get("firma"))
+            item.pop("fallos", None)
             self.estado.guardar()
         self._cont["ok"] += 1
         self.emitir("descarga", fase="fin", titulo=item.get("titulo"), i=self._cont["i"], n=self._cont["n"])
 
     def _fallo(self, item: dict, e: Exception):
+        with self.estado.lock:
+            item["fallos"] = (item.get("fallos") or 0) + 1
+            self.estado.guardar()
         self._cont["fallas"].append(item.get("titulo"))
         self.emitir("descarga", fase="error", titulo=item.get("titulo"), mensaje=self._texto_error(e))
 

@@ -78,10 +78,11 @@ Al hacer clic en una materia ves su contenido como un casete de dos lados. El la
 | PENDIENTE | Está en el campus y falta descargarla |
 | ACTUALIZADO | UNIR cambió el archivo y se puede volver a grabar |
 | SIN GRABACIÓN | UNIR todavía no publicó la grabación de esa clase |
+| FALLÓ 2× | La descarga falló esas veces. La app la reintenta sola hasta 5 veces |
 
 Las piezas pendientes y actualizadas traen una casilla, marcada desde el principio. Grabar selección descarga las marcadas, Revisar esta materia busca novedades solo en ella, Abrir carpeta abre su carpeta en el Explorador y Volver regresa a la lista. Las clases aparecen en orden de fecha, de la primera sesión a la última.
 
-Una clase SIN GRABACIÓN se vuelve a consultar en cada revisión de su materia: al abrir la app y cada 6 horas si la materia está en curso, o cuando haces clic en Revisar esta materia. Cuando UNIR publica la grabación, pasa a PENDIENTE y aparece en la ventana Cinta nueva. Una descarga que falla queda PENDIENTE y se reintenta cuando la grabas otra vez.
+Una clase SIN GRABACIÓN se vuelve a consultar en cada revisión de su materia: al abrir la app y cada 6 horas si la materia está en curso, o cuando haces clic en Revisar esta materia. Cuando UNIR publica la grabación, pasa a PENDIENTE y aparece en la ventana Cinta nueva. Una descarga que falla queda marcada FALLÓ 1×, FALLÓ 2×, y así. La revisión automática, al abrir la app y cada 6 horas, la reintenta sola sin preguntarte, hasta 5 intentos. Después deja de insistir y la puedes grabar a mano con Grabar selección. Cuando se descarga bien, la marca desaparece.
 
 ## Ver el material sin salir de la app
 
@@ -137,7 +138,7 @@ El material del campus pertenece a UNIR y a sus docentes. Úsalo para estudiar y
 | La ventana de la app sale en blanco | Falta el componente Microsoft Edge WebView2 Runtime. Instálalo desde el sitio de Microsoft y abre la app otra vez |
 | Aviso: la sesión del campus venció | Haz clic en Conectar e inicia sesión de nuevo |
 | Pasaron 10 minutos sin iniciar sesión | Haz clic en Conectar otra vez |
-| Una pieza no se pudo grabar | Entra en la materia y haz clic en Grabar selección. Si vuelve a fallar, activa Mostrar Edge mientras trabaja en Ajustes, repite y envía el texto del aviso rojo a quien te pasó la app |
+| Una pieza no se pudo grabar | La app la reintenta sola en las próximas revisiones automáticas. Si no quieres esperar, entra en la materia y haz clic en Grabar selección. Si vuelve a fallar, activa Mostrar Edge mientras trabaja en Ajustes, repite y envía el texto del aviso rojo a quien te pasó la app |
 | Una materia no aparece donde la esperas | Mira en las otras teclas del selector, porque UNIR la clasifica por fechas. Si la ocultaste en el campus, vuelve a mostrarla allá |
 | A una materia le falta una sección | La app solo encuentra las secciones que el menú de la materia nombra Programación semanal, Temario, Recursos audiovisuales y Clases |
 | No aparece ninguna materia | Haz clic en Revisar en curso, que vuelve a leer la lista del campus. Si el aviso rojo sigue, activa Mostrar Edge mientras trabaja en Ajustes y repite. La app guarda un registro sin datos personales en %LOCALAPPDATA%\AtlasMaster\perfiles, archivo registro.log, que sirve para diagnosticar |

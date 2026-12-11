@@ -265,5 +265,24 @@ mv = Mv(); mv._cancel.set()
 mv._vigilante()
 assert muertos == [per2["id"]], muertos
 
+# 13 la revisión automática reintenta sola las descargas que fallaron, hasta REINTENTOS_MAX
+its = m.estado.curso("14428")["items"]
+claves = list(its)[:3]
+for k in claves:
+    its[k]["estado"] = "pendiente"; its[k].pop("fallos", None)
+m._cont = {"i": 0, "n": 1, "ok": 0, "fallas": []}
+m._fallo(its[claves[0]], RuntimeError("x"))
+assert its[claves[0]]["fallos"] == 1
+its[claves[1]]["fallos"] = M.REINTENTOS_MAX          # agotado: ya no se reintenta solo
+pedidos = []
+m._escanear_curso = lambda cid, desde, auto: None
+m._t_descargar = lambda ped: pedidos.append(ped)
+m._t_escanear(["14428"], False)
+assert pedidos == [], pedidos                         # a mano: solo pregunta
+m._t_escanear(["14428"], True)
+assert pedidos == [[{"cid": "14428", "key": claves[0]}]], pedidos
+assert any(e[0] == "aviso" and "Reintentando 1 descarga" in e[1]["mensaje"] for e in eventos)
+assert [x for x in M.detalle_curso(m.estado.copia(), "14428")["secciones"] for y in x["items"] if y.get("fallos")]
+
 print("todas las pruebas pasaron")
 shutil.rmtree(T)

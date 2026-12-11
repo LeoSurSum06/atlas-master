@@ -237,6 +237,7 @@ main { min-height: 0; overflow: hidden; position: relative; }
 .tag.actualizado { color: #b0521a; }
 .tag.nuevo { color: #fff6e6; background: var(--rojo); border-color: var(--rojo); }
 .tag.sin_grabacion { color: #7d766a; }
+.tag.fallo { color: #a3261a; }
 .vacio-sec { padding: var(--e2) var(--e4); color: #6b604f; font-size: .8125rem; }
 
 /* ajustes */

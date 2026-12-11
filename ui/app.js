@@ -289,7 +289,10 @@ function pintarDetalle() {
         el("span", { class: "n", text: String(n + 1).padStart(2, "0") }),
         el("label", { class: "t", for: marcable ? id : null }, it.titulo,
           it.reproducido ? el("span", { class: "visto", text: " ✓", title: "Ya lo viste" }) : null),
-        el("span", { class: "tag " + it.estado, text: TAGS[it.estado] || it.estado }),
+        el("span", { class: "tag " + it.estado + (it.fallos && it.estado !== "descargado" ? " fallo" : ""),
+          text: it.fallos && it.estado !== "descargado" ? `FALLÓ ${it.fallos}×` : (TAGS[it.estado] || it.estado),
+          title: it.fallos && it.estado !== "descargado"
+            ? (it.fallos < 5 ? "Se reintenta sola en la próxima revisión automática" : "Ya no se reintenta sola: grábala a mano") : null }),
         it.estado === "descargado" || it.estado === "actualizado"
           ? el("button", { class: "ver", text: esVideo ? "▶ VER" : "ABRIR", "aria-label": `Abrir ${it.titulo}`,
               onclick: () => esVideo ? abrirLista(d.id, s.clave, it.key) : verPieza(d.id, it.key) })
