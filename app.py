@@ -22,6 +22,8 @@ BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 UI = BASE / "ui"
 REVISAR_CADA_HORAS = 6
 SECCION_CARPETA = {k: carpeta for k, _, carpeta, _ in M.SECCIONES}
+EXTERNOS = {".docx", ".doc", ".pptx", ".ppt", ".xlsx", ".xls", ".odt", ".ods", ".odp", ".rtf", ".txt", ".csv",
+            ".epub", ".zip", ".png", ".jpg", ".jpeg", ".gif", ".mp3", ".wav", ".mov", ".avi", ".mkv"}
 SECCION_NOMBRE = {k: nombre for k, nombre, _, _ in M.SECCIONES}
 
 
@@ -257,6 +259,13 @@ class Api:
         cid, key = str(int(cid)), str(key)[:300]
         if not self._resolver(cid, key):
             return {"ok": False, "error": "El archivo ya no está en tu carpeta. Revisa la materia para volver a grabarlo."}
+        ruta = self._resolver(cid, key)
+        if ruta.suffix.lower() not in visor.TIPOS:  # Word, Excel…: se abre con el programa de Windows
+            # Solo documentos conocidos; con cualquier otro tipo se abre su carpeta, nunca se ejecuta.
+            destino = ruta if ruta.suffix.lower() in EXTERNOS else ruta.parent
+            if hasattr(os, "startfile"):
+                os.startfile(str(destino))
+            return {"ok": True, "externo": True}
         item = self._estado.copia()["cursos"][cid]["items"][key]
         return {"ok": True, "pieza": self._pieza(cid, key, item)}
 

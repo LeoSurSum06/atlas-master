@@ -22,6 +22,7 @@ function el(tag, props = {}, ...hijos) {
 const SECC = [
   ["programacion", "PS", "Programación semanal", "A"],
   ["temario", "TE", "Temario", "A"],
+  ["documentacion", "DO", "Documentación", "A"],
   ["audiovisuales", "AV", "Recursos audiovisuales", "B"],
   ["clases", "CL", "Clases", "B"],
 ];
@@ -399,6 +400,7 @@ function grabar(claves) {
 async function verPieza(cid, key) {
   const r = await api().ver(cid, key);
   if (!r.ok) { alerta(r.error); return; }
+  if (r.externo) return;  // se abrió con su programa de Windows
   abrirVisor({ cid, titulo: r.pieza.titulo, piezas: [r.pieza], sola: true }, 0);
 }
 async function abrirLista(cid, seccion, key) {

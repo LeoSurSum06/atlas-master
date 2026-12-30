@@ -4,12 +4,13 @@
 
 ATLAS·MÁSTER descarga el material de tus materias del campus de UNIR (campusonline.unir.net o campusvirtual.educacion.unir.net) y lo guarda ordenado en tu computador. Cada vez que la abres revisa las materias en curso, te muestra lo nuevo y descarga solo lo que tú elijas.
 
-De cada materia baja cuatro secciones:
+De cada materia baja cinco secciones:
 
 | Sección | Qué descarga | Ejemplo de nombre |
 | --- | --- | --- |
 | Programación semanal | El PDF completo de la programación | Programación semanal.pdf |
 | Temario (o Temas) | Un PDF por tema | Tema 02 - El texto como dato.pdf |
+| Documentación | Los archivos de las carpetas de la materia, por ejemplo la Documentación de cada docente | Documentación Ana Pérez\Guía de la actividad 1.docx |
 | Recursos audiovisuales | Cada video de la lista | 01.01. Aplicaciones del procesamiento de lenguaje natural.mp4 |
 | Clases | La grabación de cada sesión | 2026-04-07 1200 - Alfredo Madrid - Tema 3.mp4 |
 
@@ -37,12 +38,13 @@ A la izquierda, la primera tecla es Regresar a inicio: vuelve a la pantalla Elig
 
 Debajo está el selector, con tres teclas: En curso, Por cursar y Cursadas. UNIR clasifica cada materia según sus fechas en el campus, y el número de cada tecla dice cuántas materias hay en ese grupo. Debajo están las funciones Revisar en curso, Abrir carpeta, Ajustes y Manual.
 
-En el centro, cada materia es una etiqueta de casete con su número, nombre y fechas, y la cantidad de piezas que ya tienes en archivo. El aviso rojo N POR GRABAR indica cuántas faltan. A la derecha de cada etiqueta hay cuatro medidores:
+En el centro, cada materia es una etiqueta de casete con su número, nombre y fechas, y la cantidad de piezas que ya tienes en archivo. El aviso rojo N POR GRABAR indica cuántas faltan. A la derecha de cada etiqueta hay cinco medidores:
 
 | Medidor | Sección |
 | --- | --- |
 | PS | Programación semanal |
 | TE | Temario (o Temas) |
+| DO | Documentación |
 | AV | Recursos audiovisuales |
 | CL | Clases |
 
@@ -72,7 +74,7 @@ Si borras de tu carpeta un archivo ya descargado, la siguiente revisión lo vuel
 
 ## Dentro de una materia
 
-Al hacer clic en una materia ves su contenido como un casete de dos lados. El lado A tiene la Programación semanal y el Temario. El lado B tiene los Recursos audiovisuales y las Clases. Cada pieza muestra su número, su título y uno de estos estados:
+Al hacer clic en una materia ves su contenido como un casete de dos lados. El lado A tiene la Programación semanal, el Temario y la Documentación. El lado B tiene los Recursos audiovisuales y las Clases. Cada pieza muestra su número, su título y uno de estos estados:
 
 | Estado | Qué significa |
 | --- | --- |
@@ -118,7 +120,7 @@ Cada vez que la abres, la app consulta si hay una versión nueva. Si la hay, apa
 
 | Qué | Dónde |
 | --- | --- |
-| Material | La carpeta que elegiste, con una carpeta por materia y dentro 1 Programación semanal, 2 Temario, 3 Recursos audiovisuales y 4 Clases |
+| Material | La carpeta que elegiste, con una carpeta por materia y dentro 1 Programación semanal, 2 Temario, 3 Recursos audiovisuales, 4 Clases y 5 Documentación, con una subcarpeta por docente |
 | Lista de cintas | %APPDATA%\AtlasMaster |
 | Sesión del navegador y estado de cada materia | %LOCALAPPDATA%\AtlasMaster |
 | La aplicación | %LOCALAPPDATA%\Programs\AtlasMaster |

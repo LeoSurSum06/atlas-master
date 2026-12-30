@@ -15,7 +15,7 @@ import time
 import unicodedata
 import uuid
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from playwright.sync_api import TimeoutError as PWTimeout
 
@@ -31,6 +31,7 @@ RE_MY = re.compile(r"^(https://(?:[a-z0-9-]+\.)+unir\.net)/my/")
 SECCIONES = [
     ("programacion", "Programación semanal", "1 Programación semanal", "A"),
     ("temario", "Temario", "2 Temario", "A"),
+    ("documentacion", "Documentación", "5 Documentación", "A"),
     ("audiovisuales", "Recursos audiovisuales", "3 Recursos audiovisuales", "B"),
     ("clases", "Clases", "4 Clases", "B"),
 ]
@@ -234,6 +235,36 @@ def buscar_existente(carpeta: Path, base: str) -> Path | None:
         if p.stat().st_size > 0:
             return p
     return None
+
+
+def pieza_documento(cmid: int, carpeta: str, href: str) -> dict | None:
+    """Una pieza a partir del enlace de un archivo de una carpeta de Moodle:
+    …/pluginfile.php/<contexto>/mod_folder/content/<revisión>/<subcarpetas>/<archivo>"""
+    m = re.search(r"/mod_folder/content/\d+/(.+)$", urlsplit(href).path)
+    if not m:
+        return None
+    *subs, archivo = [unquote(x) for x in m[1].split("/")]
+    tallo, punto, ext = archivo.rpartition(".")
+    if not punto or not tallo:
+        tallo, ext = archivo, ""
+    ruta = "/".join([*subs, archivo])
+    return {"key": f"doc:{cmid}:{hashlib.sha1(ruta.encode()).hexdigest()[:12]}", "ext": ext.lower(),
+            "titulo": " / ".join([carpeta, *subs, archivo]), "base": limpiar(tallo, 90), "url": href,
+            "sub": "/".join(limpiar(x, 60) for x in [carpeta, *subs])}
+
+
+def separar_repetidos(piezas: list[dict]) -> list[dict]:
+    """Guía.pdf y Guía.docx en la misma carpeta necesitan nombres distintos: la app reconoce
+    cada pieza por su nombre sin extensión."""
+    grupos: dict[tuple, list[dict]] = {}
+    for p in piezas:
+        grupos.setdefault((p["sub"].casefold(), p["base"].casefold()), []).append(p)
+    for g in grupos.values():
+        if len(g) > 1:
+            for n, p in enumerate(g):
+                otros = [x["ext"] for x in g[:n]]
+                p["base"] += f" ({p['ext'] or 'archivo'}{'' if p['ext'] not in otros else ' ' + str(n + 1)})"
+    return piezas
 
 
 def asignar_carpetas(cursos: dict) -> None:
@@ -944,7 +975,9 @@ class Motor:
                 const t = a.textContent.trim().replace(/\s+/g, ' ').slice(0, 40), m = a.href.match(/\/mod\/(\w+)\//);
                 return t && m ? m[1] + ':' + t : ''; }).filter(Boolean))].slice(0, 25)""") or []
             self._log(f"curso {cid}, sin {', '.join(faltan)}. En el menú: {' | '.join(otras)}")
-        return {t: f"{self.campus}/mod/lti/launch.php?id={int(mid)}" for t, mid in mapa.items()}
+        self._carpetas_moodle = {(int(cid), int(k)): v for k, v in self._enlaces_carpetas().items()}
+        return {"Documentación": f"{self.campus}/mod/folder/index.php?id={int(cid)}"} | \
+            {t: f"{self.campus}/mod/lti/launch.php?id={int(mid)}" for t, mid in mapa.items()}
 
     # ---- diagnóstico
     def _anotar_estructura(self, titulo: str):
@@ -1084,7 +1117,7 @@ class Motor:
                     for key in [key for key, it in items.items()
                                 if it.get("seccion") == k and key not in vistos
                                 and it.get("estado") in ("pendiente", "sin_grabacion", "actualizado")
-                                and not buscar_existente(carpeta, it.get("base") or "")]:
+                                and not buscar_existente(carpeta / (it.get("sub") or ""), it.get("base") or "")]:
                         del items[key]
                 for orden, it in enumerate(encontrados):
                     prev = items.get(it["key"])
@@ -1094,13 +1127,15 @@ class Motor:
                     prev.update(titulo=it["titulo"], base=it["base"], orden=orden, visto=desde,
                                 url=it.get("url"), firma_remota=it.get("firma"),
                                 original=it.get("original"), ocurrencia=it.get("ocurrencia", 0))
+                    if it.get("sub"):
+                        prev["sub"] = it["sub"]
                     if not it.get("disponible", True):
                         if prev["estado"] != "descargado":
                             prev["estado"] = "sin_grabacion"
                         continue
                     if prev["estado"] == "sin_grabacion":
                         prev["estado"] = "pendiente"
-                    existente = buscar_existente(carpeta, it["base"])
+                    existente = buscar_existente(carpeta / (it.get("sub") or ""), it["base"])
                     if prev["estado"] in ("descargado", "actualizado") and not existente:
                         prev.update(estado="pendiente", archivo=None)
                     elif prev["estado"] == "pendiente" and existente:
@@ -1145,6 +1180,66 @@ class Motor:
         except Exception:
             pass
         return "u:" + hashlib.sha1(url.encode()).hexdigest()[:16]
+
+    def _enlaces_carpetas(self) -> dict[str, str]:
+        """Carpetas de archivos de Moodle enlazadas en la página: {id: nombre}."""
+        return self._eval(r"""() => { const r = {};
+            document.querySelectorAll('a[href*="/mod/folder/view.php"], a[href*="/mod/folder/download_folder.php"]').forEach(a => {
+                const m = a.href.match(/[?&]id=(\d+)/); if (!m) return;
+                const c = a.cloneNode(true); c.querySelectorAll('.accesshide, .sr-only, .visually-hidden').forEach(x => x.remove());
+                const t = c.textContent.trim().replace(/\s+/g, ' ');
+                if (!r[m[1]] || t.length > r[m[1]].length) r[m[1]] = t; });
+            return r; }""") or {}
+
+    def _listar_documentacion(self, cid: int, url: str) -> list[dict]:
+        """Archivos de todas las carpetas de la materia, como «Documentación» de cada docente."""
+        carpetas = {k: v for (c, k), v in getattr(self, "_carpetas_moodle", {}).items() if c == cid}
+        self._ir(url)  # índice de carpetas de Moodle: incluye las que no salen en el menú
+        self.page.wait_for_timeout(1000)
+        for k, nombre in self._enlaces_carpetas().items():
+            if len(nombre) > len(carpetas.get(int(k), "")):
+                carpetas[int(k)] = nombre
+        out = {}
+        for cmid, nombre in carpetas.items():
+            self._chk()
+            self._ir(f"{self.campus}/mod/folder/view.php?id={cmid}")
+            self.page.wait_for_timeout(1500)
+            # Una carpeta puede mostrarse dentro de la portada: ahí solo cuentan sus propios archivos.
+            hrefs = self._eval(r"""(id) => { const propia = location.pathname.includes('/mod/folder/view.php');
+                const caja = propia ? document : document.querySelector('#module-' + id);
+                return caja ? [...caja.querySelectorAll('a[href*="/mod_folder/content/"]')].map(a => a.href) : []; }""", cmid) or []
+            for h in hrefs:
+                p = pieza_documento(cmid, nombre or f"Carpeta {cmid}", h)
+                if p:
+                    out.setdefault(p["key"], p)
+            self._log(f"curso {cid}, carpeta {cmid}: {len(hrefs)} archivos")
+        piezas = separar_repetidos(list(out.values()))
+        for p in piezas:
+            self._chk()
+            p["firma"] = self._firma_remota(p["url"])
+        return piezas
+
+    def _bajar_documentacion(self, cid, url, carpeta, keys):
+        self._ir(url)
+        items = self.estado.curso(cid)["items"]
+        for key in keys:
+            item = items[key]
+            self._empezar(item)
+            try:
+                href = item.get("url") or ""
+                if not href.startswith(self.campus + "/"):
+                    raise RuntimeError("enlace no disponible")
+                href = href.split("?")[0] + "?forcedownload=1"
+                tmp = self._clic_descarga(lambda: self._eval(r"""(u) => { const a = document.createElement('a');
+                    a.href = u; a.download = ''; document.body.append(a); a.click(); a.remove(); }""", href),
+                    DESCARGA_INICIO, "", self._progreso(item["titulo"]))
+                self._guardar(cid, key, tmp, carpeta / (item.get("sub") or ""))
+            except (SesionVencida, Cancelado):
+                raise
+            except Exception as e:
+                if self._cancel.is_set():  # Edge se cerró por Detener
+                    raise Cancelado()
+                self._fallo(item, e)
 
     def _temas_en_pagina(self) -> list[dict]:
         return self._eval(r"""() => [...document.querySelectorAll('a[title="Descargar PDF del tema"]')]

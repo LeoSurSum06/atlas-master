@@ -1,0 +1,74 @@
+"""Prueba con navegador real y un Moodle simulado: la Documentación de cada docente se lista y se
+descarga con sus subcarpetas. Usa Edge (Windows) o el Chrome que indique la variable CHROME.
+No forma parte de la comprobación automática."""
+import os, sys, tempfile, threading
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+T = Path(tempfile.mkdtemp())
+os.environ["APPDATA"] = str(T / "roaming"); os.environ["LOCALAPPDATA"] = str(T / "local")
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import almacen, motor as M
+from playwright.sync_api import sync_playwright
+
+PF = "/pluginfile.php/55/mod_folder/content/3/"
+PAGINAS = {
+    "/course/view.php": '<a href="/mod/lti/view.php?id=8">Temas</a>'
+                        '<li id="module-12"><a href="/mod/folder/view.php?id=12">Lecturas</a>'
+                        '<a href="/pluginfile.php/66/mod_folder/content/0/nota.txt?forcedownload=1">nota.txt</a></li>'
+                        '<li id="module-99"><a href="/pluginfile.php/77/mod_folder/content/0/ajeno.txt">ajeno</a></li>',
+    "/mod/folder/index.php": '<a href="/mod/folder/view.php?id=11">Documentación Ana Pérez<span class="accesshide"> Carpeta</span></a>',
+    "/mod/folder/view.php?id=11": f'<a href="{PF}Gu%C3%ADa%201.pdf?forcedownload=1">a</a><a href="{PF}Gu%C3%ADa%201.docx?forcedownload=1">b</a>'
+                                  f'<a href="{PF}Bloque%201/Lectura.pdf?forcedownload=1">c</a>',
+}
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_HEAD(self): self.do_GET()
+    def do_GET(self):
+        ruta = urlsplit(self.path).path
+        if self.path == "/mod/folder/view.php?id=12":  # carpeta mostrada dentro de la portada
+            self.send_response(302); self.send_header("Location", "/course/view.php?id=1#module-12"); self.end_headers(); return
+        if "pluginfile" in ruta:
+            cuerpo = ("contenido de " + unquote(ruta.rsplit("/", 1)[1])).encode()
+            self.send_response(200); self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("ETag", '"abc"'); self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + ruta.rsplit("/", 1)[1])
+        else:
+            cuerpo = (PAGINAS.get(self.path) or PAGINAS.get(ruta) or "").encode()
+            self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(cuerpo))); self.end_headers()
+        if self.command == "GET": self.wfile.write(cuerpo)
+
+srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+class Mt(M.Motor):
+    campus = f"http://127.0.0.1:{srv.server_port}"
+    def _bucle(s): pass
+    def _listo(s): pass
+    def _diagnosticar_documentos(s, cid): pass
+    def _listar_temario(s, cid, url): assert url.endswith("/mod/lti/launch.php?id=8"), url; return []
+
+with sync_playwright() as pw:
+    per = almacen.Config().crear("Doc", str(T / "mat")); est = almacen.Estado(per["id"])
+    m = Mt(per, est, lambda t, **k: None); m.dir_tmp.mkdir(parents=True)
+    m._ctx = pw.chromium.launch_persistent_context(str(T / "nav"), headless=True, accept_downloads=True,
+        downloads_path=str(m.dir_tmp), **({"executable_path": os.environ["CHROME"]} if os.environ.get("CHROME") else {"channel": "msedge"}))
+    m.page = m._ctx.new_page()
+    cur = est.curso(1); cur.update(nombre="Materia", nombre_corto="Materia", estado="en_curso"); M.asignar_carpetas(est.datos["cursos"])
+    m._escanear_curso(1, "2026-01-01T00:00:00")
+    items = cur["items"]
+    print(*[f"{it['titulo']} -> {it['sub']}/{it['base']}" for it in items.values()], sep="\n")
+    assert len(items) == 4 and not any("ajeno" in it["titulo"] for it in items.values())
+    m._t_descargar([{"cid": "1", "key": k} for k in items])
+    raiz = m._carpeta_curso(cur) / "5 Documentación"
+    hay = {p.relative_to(raiz).as_posix(): p.read_text(encoding="utf-8") for p in raiz.rglob("*") if p.is_file()}
+    assert hay == {"Documentación Ana Pérez/Guía 1 (pdf).pdf": "contenido de Guía 1.pdf",
+                   "Documentación Ana Pérez/Guía 1 (docx).docx": "contenido de Guía 1.docx",
+                   "Documentación Ana Pérez/Bloque 1/Lectura.pdf": "contenido de Lectura.pdf",
+                   "Lecturas/nota.txt": "contenido de nota.txt"}, hay
+    assert all(it["estado"] == "descargado" for it in items.values())
+    m._escanear_curso(1, "2026-01-02T00:00:00")  # una segunda revisión no vuelve a ofrecer nada
+    assert len(items) == 4 and all(it["estado"] == "descargado" for it in items.values()), items
+    m._cerrar_ctx(guardar=False)
+srv.shutdown()
+print("documentación: bien")
