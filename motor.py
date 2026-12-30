@@ -54,6 +54,16 @@ JS_MOODLE_O_ANONIMO = r"""() => (typeof M !== 'undefined' && M.cfg && M.cfg.sess
 JS_CUENTA_RECHAZADA = r"""() => /(^|\.)unir\.net$/.test(location.hostname) && !!document.body
     && /no existe ninguna cuenta asociada a tu usuario/i.test(document.body.innerText)"""
 
+# Diagnóstico: enlaces, botones y títulos de una página, para aprender cómo ofrece el campus sus archivos.
+JS_ESTRUCTURA = r"""() => [...document.querySelectorAll('h1,h2,h3,h4,button,a,select,video,iframe,[role=button],[role=tab]')]
+    .filter(e => e.offsetParent !== null || e.tagName === 'IFRAME').slice(0, 150).map(e => {
+        const c = s => (s || '').trim().replace(/\s+/g, ' ');
+        const u = e.href || e.src || '';
+        let r = ''; try { const x = new URL(u); r = x.protocol === 'blob:' ? 'blob:' : x.hostname + x.pathname; } catch (_) {}
+        return [e.tagName.toLowerCase(), c(e.id), c(typeof e.className === 'string' ? e.className : '').slice(0, 70),
+                c(e.title || e.getAttribute('aria-label')).slice(0, 60), c(e.innerText).slice(0, 70),
+                r.slice(0, 120), e.disabled ? 'DESACTIVADO' : ''].join(' ; '); })"""
+
 JS_DENTRO_DE_MOODLE = r"""() => typeof M !== 'undefined' && !!(M.cfg && M.cfg.sesskey)
     && !!document.body && !document.body.classList.contains('notloggedin')"""
 
@@ -928,6 +938,47 @@ class Motor:
             self._log(f"curso {cid}, sin {', '.join(faltan)}. En el menú: {' | '.join(otras)}")
         return {t: f"{self.campus}/mod/lti/launch.php?id={int(mid)}" for t, mid in mapa.items()}
 
+    # ---- diagnóstico
+    def _anotar_estructura(self, titulo: str):
+        """Guarda en diagnostico.txt, en este PC, los botones y enlaces de la página y sus marcos."""
+        lineas = [f"== {time.strftime('%Y-%m-%d %H:%M:%S')} {titulo} · {ruta_segura(self.page.url)}"]
+        for m in self.page.frames[:8]:
+            lineas.append(f"-- marco {ruta_segura(m.url)}")
+            try:
+                lineas += self._acotar(m._impl_obj.evaluate(JS_ESTRUCTURA, None), 15)
+            except Exception as e:
+                lineas.append(f"(no se pudo leer: {type(e).__name__})")
+        try:
+            with open(self.estado.dir / "diagnostico.txt", "a", encoding="utf-8") as f:
+                f.write("\n".join(lineas) + "\n")
+        except OSError:
+            pass
+
+    def _diagnosticar_documentos(self, cid: int):
+        """Una vez por materia: mira cómo son «Documentación» y «Temas», que la app aún no sabe leer."""
+        cur = self.estado.curso(cid)
+        if cur.get("diagnostico") == 1:
+            return
+        enlaces = self._eval(r"""() => { const r = {};
+            document.querySelectorAll('a[href*="/mod/"]').forEach(a => {
+                const t = a.textContent.trim().replace(/\s+/g, ' ');
+                if (/documentaci|\btemas?\b|temario/i.test(t)) r[a.href] = t.slice(0, 60); });
+            return Object.entries(r).slice(0, 6); }""") or []
+        self._anotar_estructura(f"curso {cid}, página de la materia")
+        for href, texto in enlaces:
+            self._chk()
+            m = re.search(r"/mod/lti/view\.php\?.*?\bid=(\d+)", href)
+            try:
+                self._ir(f"{self.campus}/mod/lti/launch.php?id={m[1]}" if m else href)
+                self.page.wait_for_timeout(6000)
+                self._anotar_estructura(f"curso {cid}, «{texto}»")
+            except (SesionVencida, Cancelado):
+                raise
+            except Exception as e:
+                self._log(f"diagnóstico, curso {cid}, «{texto}»: {str(e).splitlines()[0][:160] if str(e) else type(e).__name__}")
+        cur["diagnostico"] = 1
+        self.estado.guardar()
+
     def _carpeta_curso(self, cur: dict) -> Path:
         return carpeta_de(self.perfil["carpeta"], cur)
 
@@ -984,6 +1035,14 @@ class Motor:
     def _escanear_curso(self, cid: int, desde: str, automatico: bool = False):
         mapa = self._secciones(cid)
         cur = self.estado.curso(cid)
+        try:
+            self._diagnosticar_documentos(cid)
+        except (SesionVencida, Cancelado):
+            raise
+        except Exception as e:
+            if self._cancel.is_set():
+                raise Cancelado()
+            self._log(f"diagnóstico, curso {cid}: {type(e).__name__}")
         raiz = self._carpeta_curso(cur)
         for k, etq, carp, _lado in SECCIONES:
             self._chk()
@@ -1193,7 +1252,17 @@ class Motor:
             nuevas.append(p)
             p.on("download", on_dl)
 
+        red = []
+
+        def on_resp(x):
+            try:
+                if len(red) < 40 and x.request.resource_type not in ("image", "font", "stylesheet"):
+                    red.append(f"{x.status} {x.request.method} {ruta_segura(x.url)} {x.headers.get('content-type', '')[:40]}")
+            except Exception:
+                pass
+
         page, ctx = self.page, self._ctx
+        ctx.on("response", on_resp)
         page.on("download", on_dl)
         ctx.on("page", on_page)
         try:
@@ -1206,12 +1275,15 @@ class Motor:
         finally:
             page.remove_listener("download", on_dl)
             ctx.remove_listener("page", on_page)
+            ctx.remove_listener("response", on_resp)
         self._log(f"descarga {'iniciada' if descargas else 'no iniciada'}; pestañas nuevas: {len(nuevas)}")
         if not descargas and not nuevas:
             try:  # el campus puede explicar en pantalla por qué no la entrega
                 aviso = self._eval(r"""() => [...document.querySelectorAll('[role=alert], .alert, .toast, .modal.show')]
                     .map(e => e.innerText.trim().replace(/\s+/g, ' ')).filter(Boolean).join(' | ').slice(0, 200)""", segundos=10)
                 self._log(f"mensaje del campus: {aviso or 'ninguno'}")
+                self._log(f"red tras el clic: {len(red)} respuestas (detalle en diagnostico.txt)")
+                self._anotar_estructura("descarga no iniciada; red: " + (" | ".join(red) or "nada"))
             except Exception:
                 pass
         destino = None
@@ -1396,6 +1468,7 @@ class Motor:
             except Exception as e:
                 if self._cancel.is_set():  # Edge se cerró por Detener
                     raise Cancelado()
+                self._anotar_estructura(f"falló «{item['titulo']}»")
                 self._fallo(item, e)
 
     def _bajar_audiovisuales(self, cid, url, carpeta, keys):
@@ -1423,6 +1496,7 @@ class Motor:
             except Exception as e:
                 if self._cancel.is_set():  # Edge se cerró por Detener
                     raise Cancelado()
+                self._anotar_estructura(f"falló «{item['titulo']}»")
                 self._fallo(item, e)
 
     def _bajar_clases(self, cid, url, carpeta, keys):
@@ -1453,4 +1527,5 @@ class Motor:
             except Exception as e:
                 if self._cancel.is_set():  # Edge se cerró por Detener
                     raise Cancelado()
+                self._anotar_estructura(f"falló «{item['titulo']}»")
                 self._fallo(item, e)
