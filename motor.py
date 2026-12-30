@@ -1498,9 +1498,18 @@ class Motor:
             except Exception:
                 pass
 
+        def on_req(x):
+            """Solo cuentan las del botón: el reproductor va pidiendo el video por su cuenta."""
+            try:
+                if self._es_panopto(x.frame):
+                    return
+            except Exception:
+                pass
+            pedidas.append(x.url)
+
         page, ctx = self.page, self._ctx
         ctx.on("response", on_resp)
-        ctx.on("request", pedidas.append)
+        ctx.on("request", on_req)
         page.on("download", on_dl)
         ctx.on("page", on_page)
         try:
@@ -1517,7 +1526,7 @@ class Motor:
             page.remove_listener("download", on_dl)
             ctx.remove_listener("page", on_page)
             ctx.remove_listener("response", on_resp)
-            ctx.remove_listener("request", pedidas.append)
+            ctx.remove_listener("request", on_req)
         self._log(f"descarga {'iniciada' if descargas else 'no iniciada'}; pestañas nuevas: {len(nuevas)}")
         if not descargas and not nuevas:
             try:  # el campus puede explicar en pantalla por qué no la entrega
@@ -1745,10 +1754,18 @@ class Motor:
                 self._anotar_estructura(f"falló «{item['titulo']}»")
                 self._fallo(item, e)
 
+    @staticmethod
+    def _es_panopto(marco) -> bool:
+        while marco is not None:
+            if (urlsplit(marco.url).hostname or "").endswith(".panopto.eu"):
+                return True
+            marco = marco.parent_frame
+        return False
+
     def _descargar_panopto(self, item: dict) -> Path | None:
         """El reproductor de Panopto, dentro de la página, trae su propio botón Descargar."""
         for marco in self.page.frames:
-            if not (urlsplit(marco.url).hostname or "").endswith(".panopto.eu"):
+            if not self._es_panopto(marco):
                 continue
             boton = marco.locator("button, a, [role=button]").filter(has_text=re.compile(r"^\s*Descargar"))
             if not boton.count():

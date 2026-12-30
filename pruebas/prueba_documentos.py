@@ -102,6 +102,12 @@ with sync_playwright() as pw:
     # un botón que no hace nada no gasta la espera completa; uno que tarda en responder sí se espera
     m.page.set_content("<button id=n>nada</button>"); t0 = time.time()
     assert m._clic_descarga(lambda: m.page.click("#n"), 60, ".mp4", sin_red=2) is None and time.time() - t0 < 10
+    # el reproductor pide el video sin parar en su marco: eso no cuenta como respuesta del botón
+    m._ctx.route("https://unir.cloud.panopto.eu/**", lambda r: r.fulfill(content_type="text/html",
+        body="<script>setInterval(() => fetch('/trozo'), 300)</script>"))
+    m.page.set_content("<iframe src='https://unir.cloud.panopto.eu/v'></iframe><button id=n>nada</button>")
+    m.page.wait_for_timeout(1500); t0 = time.time()
+    assert m._clic_descarga(lambda: m.page.click("#n"), 60, ".mp4", sin_red=3) is None and time.time() - t0 < 12
     m._ir(m.campus + "/vacia")
     m.page.set_content("<button id=t onclick=\"location='/tarda.txt'\">x</button>")
     assert m._clic_descarga(lambda: m.page.click("#t"), 60, ".mp4", sin_red=2).stat().st_size == 2
