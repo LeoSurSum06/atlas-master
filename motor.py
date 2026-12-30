@@ -427,7 +427,7 @@ class Motor:
             self._q.put(None)
 
     def cerrar(self, espera: float = 8) -> bool:
-        self._cancel.set()
+        self.cancelar()  # también vacía la cola: si no, la tarea siguiente arrancaría y retrasaría el cierre
         self._q.put(None)
         self._hilo.join(espera)
         if self._hilo.is_alive():  # Edge no respondió: se cierra a la fuerza

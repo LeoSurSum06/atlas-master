@@ -284,6 +284,20 @@ assert pedidos == [[{"cid": "14428", "key": claves[0]}]], pedidos
 assert any(e[0] == "aviso" and "Reintentando 1 descarga" in e[1]["mensaje"] for e in eventos)
 assert [x for x in M.detalle_curso(m.estado.copia(), "14428")["secciones"] for y in x["items"] if y.get("fallos")]
 
+# 14 cerrar en pleno trabajo (Regresar a inicio) descarta la cola: la tarea siguiente no llega a arrancar
+hechas = []
+class Mcola(M.Motor):
+    def _t_larga(self):
+        hechas.append("larga")
+        while True:
+            self._chk(); time.sleep(0.02)
+    def _t_otra(self): hechas.append("otra")
+mq = Mcola(per, est, lambda *a, **k: None)
+mq.tarea("larga"); mq.tarea("otra")
+fin = time.time() + 15
+while not hechas and time.time() < fin: time.sleep(0.02)
+assert mq.cerrar() and hechas == ["larga"], hechas
+
 print("todas las pruebas pasaron")
 shutil.rmtree(T)
 

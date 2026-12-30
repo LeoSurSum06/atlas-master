@@ -33,7 +33,9 @@ La app no ve ni guarda tu contraseña. Guarda la sesión en este PC, cifrada con
 
 Arriba está el visor ámbar. Muestra lo que hace la app en ese momento, por ejemplo CONECTANDO, REVISANDO 2/9 o GRABANDO 3/12. El contador NUEVO dice cuántas piezas nuevas encontró. A la derecha aparecen tu cinta y tu nombre en el campus.
 
-A la izquierda está el selector, con tres teclas: En curso, Por cursar y Cursadas. UNIR clasifica cada materia según sus fechas en el campus, y el número de cada tecla dice cuántas materias hay en ese grupo. Debajo están las funciones Revisar en curso, Abrir carpeta, Ajustes y Manual.
+A la izquierda, la primera tecla es Regresar a inicio: vuelve a la pantalla Elige tu cinta para escoger otra o crear una nueva. Si la app está revisando o grabando pregunta ¿Detener y salir? y pide un segundo clic, porque al salir se detiene ese trabajo. No borra nada.
+
+Debajo está el selector, con tres teclas: En curso, Por cursar y Cursadas. UNIR clasifica cada materia según sus fechas en el campus, y el número de cada tecla dice cuántas materias hay en ese grupo. Debajo están las funciones Revisar en curso, Abrir carpeta, Ajustes y Manual.
 
 En el centro, cada materia es una etiqueta de casete con su número, nombre y fechas, y la cantidad de piezas que ya tienes en archivo. El aviso rojo N POR GRABAR indica cuántas faltan. A la derecha de cada etiqueta hay cuatro medidores:
 
@@ -101,7 +103,7 @@ La tecla Ajustes abre un panel con estas opciones:
 - Cambiar carpeta: lo nuevo se guarda en la carpeta nueva. Lo que ya descargaste se queda en la anterior y la app lo vuelve a ofrecer como pendiente. Para conservar el avance, mueve primero las carpetas de tus materias a la nueva ubicación. No se puede cambiar mientras la app graba.
 - Mostrar Edge mientras trabaja: deja ver la ventana del navegador mientras revisa y descarga. Sirve cuando algo falla.
 - Cerrar sesión de UNIR: borra la sesión guardada en este PC. La próxima vez tendrás que conectar de nuevo.
-- Cambiar de cinta: cierra la cinta en uso y vuelve a la pantalla de cintas, donde eliges otra o creas una nueva. No borra nada.
+- Cambiar de cinta: hace lo mismo que la tecla Regresar a inicio.
 - Versión: muestra la versión instalada. Buscar actualizaciones consulta si hay una más nueva.
 
 Una cinta es un perfil: una cuenta de UNIR con su carpeta de descargas, su sesión guardada y su historial de lo que ya grabó. Varias personas pueden usar la app en el mismo PC, y una misma persona puede tener dos cintas si estudia con dos cuentas. Cada una crea su cinta con su cuenta y su carpeta. Con una sola cinta la app entra directo; con varias pregunta cuál usar. Quitar, en la pantalla de cintas, borra la cinta y su sesión pero no los archivos. Pide dos clics para evitar accidentes.
