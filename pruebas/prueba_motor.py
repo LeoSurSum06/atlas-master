@@ -284,14 +284,6 @@ assert pedidos == [[{"cid": "14428", "key": claves[0]}]], pedidos
 assert any(e[0] == "aviso" and "Reintentando 1 descarga" in e[1]["mensaje"] for e in eventos)
 assert [x for x in M.detalle_curso(m.estado.copia(), "14428")["secciones"] for y in x["items"] if y.get("fallos")]
 
-# 15 el inicio de sesión de Microsoft pide elegir cuenta, sin tocar el resto de la dirección
-ms = "https://login.microsoftonline.com/"
-assert M.pedir_selector(ms + "abc/oauth2/v2.0/authorize?state=a%2Bb%3D&x=1") == \
-    ms + "abc/oauth2/v2.0/authorize?state=a%2Bb%3D&x=1&prompt=select_account"
-assert M.pedir_selector(ms + "common/oauth2/authorize") == ms + "common/oauth2/authorize?prompt=select_account"
-for u in ("abc/oauth2/authorize?prompt=none", "abc/oauth2/authorize?a=1&prompt=login", "abc/saml2?SAMLRequest=x", "abc/login"):
-    assert M.pedir_selector(ms + u) is None, u
-assert M.pedir_selector("https://otro.com/oauth2/authorize") is None
 # 14 cerrar en pleno trabajo (Regresar a inicio) descarta la cola: la tarea siguiente no llega a arrancar
 hechas = []
 class Mcola(M.Motor):
@@ -305,6 +297,10 @@ mq.tarea("larga"); mq.tarea("otra")
 fin = time.time() + 15
 while not hechas and time.time() < fin: time.sleep(0.02)
 assert mq.cerrar() and hechas == ["larga"], hechas
+
+# 15 el registro del inicio de sesión no lleva parámetros, correos ni códigos
+assert M.ruta_segura("https://crosscutting.unir.net/login?user=a@b.c&x=1#t") == "crosscutting.unir.net/login"
+assert M.ruta_segura("https://x.unir.net/u/ana%40b.c/" + "f" * 50 + "/fin") == "x.unir.net/u/…/…/fin"
 
 print("todas las pruebas pasaron")
 shutil.rmtree(T)
