@@ -919,6 +919,12 @@ class Motor:
                 const m = a.href.match(/[?&]id=(\d+)/);
                 if (t && m && !(t in r)) r[t] = m[1]; });
             return r; }""")
+        faltan = [etq for _, etq, *_ in SECCIONES if etq not in mapa]
+        if faltan:  # para saber cómo llama este campus a las secciones que la app no encontró
+            otras = self._eval(r"""() => [...new Set([...document.querySelectorAll('a[href*="/mod/"]')].map(a => {
+                const t = a.textContent.trim().replace(/\s+/g, ' ').slice(0, 40), m = a.href.match(/\/mod\/(\w+)\//);
+                return t && m ? m[1] + ':' + t : ''; }).filter(Boolean))].slice(0, 25)""") or []
+            self._log(f"curso {cid}, sin {', '.join(faltan)}. En el menú: {' | '.join(otras)}")
         return {t: f"{self.campus}/mod/lti/launch.php?id={int(mid)}" for t, mid in mapa.items()}
 
     def _carpeta_curso(self, cur: dict) -> Path:
