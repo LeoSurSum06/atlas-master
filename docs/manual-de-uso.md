@@ -2,7 +2,7 @@
 
 ## Qué es ATLAS·MÁSTER
 
-ATLAS·MÁSTER descarga el material de tus materias del campus de UNIR (campusonline.unir.net) y lo guarda ordenado en tu computador. Cada vez que la abres revisa las materias en curso, te muestra lo nuevo y descarga solo lo que tú elijas.
+ATLAS·MÁSTER descarga el material de tus materias del campus de UNIR (campusonline.unir.net o campusvirtual.educacion.unir.net) y lo guarda ordenado en tu computador. Cada vez que la abres revisa las materias en curso, te muestra lo nuevo y descarga solo lo que tú elijas.
 
 De cada materia baja cuatro secciones:
 
@@ -13,7 +13,7 @@ De cada materia baja cuatro secciones:
 | Recursos audiovisuales | Cada video de la lista | 01.01. Aplicaciones del procesamiento de lenguaje natural.mp4 |
 | Clases | La grabación de cada sesión | 2026-04-07 1200 - Alfredo Madrid - Tema 3.mp4 |
 
-Sirve para cualquier titulación de campusonline.unir.net cuyas materias tengan estas secciones en su menú. Para instalarla, mira el Manual de instalación.
+Sirve para cualquier titulación de esos campus cuyas materias tengan estas secciones en su menú. Para instalarla, mira el Manual de instalación.
 
 ## Primer uso: crear tu cinta y conectar la cuenta
 
@@ -139,7 +139,7 @@ El material del campus pertenece a UNIR y a sus docentes. Úsalo para estudiar y
 | Aviso: la app necesita Microsoft Edge instalado | Instala o actualiza Microsoft Edge y abre la app otra vez |
 | La ventana de la app sale en blanco | Falta el componente Microsoft Edge WebView2 Runtime. Instálalo desde el sitio de Microsoft y abre la app otra vez |
 | Aviso: la sesión del campus venció | Haz clic en Conectar e inicia sesión de nuevo |
-| UNIR dice que no existe ninguna cuenta asociada a tu usuario | El campus no encontró una cuenta para el usuario con el que entraste. Cierra la ventana de Edge, haz clic en Conectar, que empieza de cero, y entra con el usuario que UNIR te asignó. Si en una ventana InPrivate de Edge sale el mismo error, consulta con soporte de UNIR |
+| UNIR dice que no existe ninguna cuenta asociada a tu usuario | Tus aulas están en otro campus de UNIR. La app prueba los demás en la misma ventana y recuerda el tuyo; si Edge vuelve a pedir tus datos, escríbelos otra vez. Si termina en el portal de UNIR, haz clic en Acceder a mis aulas |
 | Pasaron 10 minutos sin iniciar sesión | Haz clic en Conectar otra vez |
 | Una pieza no se pudo grabar | La app la reintenta sola en las próximas revisiones automáticas. Si no quieres esperar, entra en la materia y haz clic en Grabar selección. Si vuelve a fallar, activa Mostrar Edge mientras trabaja en Ajustes, repite y envía el texto del aviso rojo a quien te pasó la app |
 | Una materia no aparece donde la esperas | Mira en las otras teclas del selector, porque UNIR la clasifica por fechas. Si la ocultaste en el campus, vuelve a mostrarla allá |

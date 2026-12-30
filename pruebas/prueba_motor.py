@@ -182,10 +182,10 @@ class Mc(M.Motor):
         s.perfil, s.estado = per2, est2
         s.ev = []; s.emitir = lambda t, **k: s.ev.append((t, k))
         s._cancel = threading.Event(); s.page = Pag(); s._visible = False
-        s.campus = []; s.abiertos = 0; s.enlaces = []
+        s.cargas = []; s.abiertos = 0; s.enlaces = []
     def _listo(s): pass
     def _ir(s, url): s.page.url = url
-    def _campus_listo(s, espera=0): return s.campus.pop(0) if s.campus else {"moodle": True, "anonimo": False, "titulo": ""}
+    def _campus_listo(s, espera=0): return s.cargas.pop(0) if s.cargas else {"moodle": True, "anonimo": False, "titulo": ""}
     def _enlaces_cursos(s): return s.enlaces
     def _abrir(s, visible): s.abiertos += 1
     def _guardar_sesion(s): pass
@@ -194,16 +194,16 @@ class Mc(M.Motor):
 
 mc = Mc()
 # a) Akamai devuelve su página en /my/: se pasa al modo oculto y se reintenta
-mc.campus = [{"moodle": False, "anonimo": False, "titulo": "Access Denied"},
+mc.cargas = [{"moodle": False, "anonimo": False, "titulo": "Access Denied"},
              {"moodle": True, "anonimo": False, "titulo": "Inicio"}]
 mc.page.respuestas = ["Fredy"]
 assert mc._verificar() is True and mc.abiertos == 1 and est2.datos["modo_nav"] == "oculto"
 # b) bloqueado también en modo oculto: no se da la sesión por buena
-mc.campus = [{"moodle": False, "anonimo": False, "titulo": "Access Denied"}]
+mc.cargas = [{"moodle": False, "anonimo": False, "titulo": "Access Denied"}]
 assert mc._verificar() is False and mc.abiertos == 1
 assert mc.ev[-1][0] == "sesion" and mc.ev[-1][1]["estado"] == "requerida"
 # c) sesión caducada
-mc.campus = [{"moodle": False, "anonimo": True, "titulo": ""}]
+mc.cargas = [{"moodle": False, "anonimo": True, "titulo": ""}]
 assert mc._verificar() is False
 # d) clasificación normal
 mc.ev.clear()
@@ -301,6 +301,14 @@ assert mq.cerrar() and hechas == ["larga"], hechas
 # 15 el registro del inicio de sesión no lleva parámetros, correos ni códigos
 assert M.ruta_segura("https://crosscutting.unir.net/login?user=a@b.c&x=1#t") == "crosscutting.unir.net/login"
 assert M.ruta_segura("https://x.unir.net/u/ana%40b.c/" + "f" * 50 + "/fin") == "x.unir.net/u/…/…/fin"
+
+# 16 cada cinta usa su campus; un valor raro en el estado no saca a la app de unir.net
+mc2 = Mc(); assert mc2.campus == M.CAMPUS
+est2.datos["campus"] = "https://campusvirtual.educacion.unir.net"
+assert mc2.campus == "https://campusvirtual.educacion.unir.net" and mc2._en_mi_campus(mc2.campus + "/my/")
+assert not mc2._en_mi_campus(M.CAMPUS + "/my/")
+for malo in ("https://unir.net.malo.com", "http://campusonline.unir.net", "https://malo.com/x.unir.net", 7):
+    est2.datos["campus"] = malo; assert mc2.campus == M.CAMPUS, malo
 
 print("todas las pruebas pasaron")
 shutil.rmtree(T)

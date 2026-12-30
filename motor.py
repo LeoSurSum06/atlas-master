@@ -22,7 +22,10 @@ from playwright.sync_api import TimeoutError as PWTimeout
 from almacen import ahora, guardar_secreto, leer_secreto
 
 CAMPUS = "https://campusonline.unir.net"
-RE_MY = re.compile(r"^https://campusonline\.unir\.net/my/")
+# UNIR reparte las titulaciones en varios campus iguales; una cuenta solo existe en los suyos.
+OTROS_CAMPUS = ("https://campusvirtual.educacion.unir.net",)
+PORTAL = "https://campusvirtual.unir.net/"  # su botón «Acceder a mis aulas» lleva al campus de cada cuenta
+RE_MY = re.compile(r"^(https://(?:[a-z0-9-]+\.)+unir\.net)/my/")
 
 # clave, nombre en el campus, carpeta, lado del casete
 SECCIONES = [
@@ -49,6 +52,9 @@ JS_MOODLE_O_ANONIMO = r"""() => (typeof M !== 'undefined' && M.cfg && M.cfg.sess
 # Página de error del campus cuando no tiene ninguna cuenta ligada al usuario que inició sesión.
 JS_CUENTA_RECHAZADA = r"""() => /(^|\.)unir\.net$/.test(location.hostname) && !!document.body
     && /no existe ninguna cuenta asociada a tu usuario/i.test(document.body.innerText)"""
+
+JS_DENTRO_DE_MOODLE = r"""() => typeof M !== 'undefined' && !!(M.cfg && M.cfg.sesskey)
+    && !!document.body && !document.body.classList.contains('notloggedin')"""
 
 # Pide las materias al propio Moodle, con la sesión de la página. Si alguna clasificación
 # falla, se piden todas juntas y se clasifican por fechas.
@@ -635,9 +641,19 @@ class Motor:
         except Exception:
             self._abrir(deseado)
 
+    @property
+    def campus(self) -> str:
+        """El campus de esta cinta: se averigua al conectar y se recuerda."""
+        guardado = self.estado.datos.get("campus") or ""
+        return guardado if RE_MY.match(f"{guardado}/my/") else CAMPUS
+
+    def _en_mi_campus(self, url: str) -> bool:
+        return (url or "").startswith(self.campus + "/my/")
+
     def _en_login(self) -> bool:
         u = self.page.url
-        return "login.microsoftonline.com" in u or "campusonline.unir.net/login" in u
+        return (urlsplit(u).hostname in ("login.microsoftonline.com", "crosscutting.unir.net")
+                or u.startswith(self.campus + "/login"))
 
     def _ir(self, url: str):
         self._chk()
@@ -686,9 +702,9 @@ class Motor:
         self._listo()
         self.emitir("estado", texto="CONECTANDO")
         for intento in (1, 2):
-            self.page.goto(CAMPUS + "/my/", wait_until="domcontentloaded")
+            self.page.goto(self.campus + "/my/", wait_until="domcontentloaded")
             try:
-                self.page.wait_for_url(RE_MY, timeout=25_000)
+                self.page.wait_for_url(self._en_mi_campus, timeout=25_000)
             except PWTimeout:
                 self.emitir("sesion", estado="requerida", mensaje="Conecta tu cuenta de UNIR para empezar.")
                 return False
@@ -729,12 +745,29 @@ class Motor:
     MSJ_RECHAZADA = ("UNIR respondió que no hay ninguna cuenta del campus asociada al usuario que inició sesión. "
                      "Haz clic en Conectar para empezar de cero y entra con el usuario que UNIR te asignó.")
 
+    def _campus_abierto(self, paginas) -> str:
+        """El campus en el que ya se entró en alguna pestaña, o vacío."""
+        for p in paginas:
+            m = RE_MY.match(p.url or "")
+            if not m or self._cuenta_rechazada(p):
+                continue
+            if m[1] == CAMPUS:
+                return CAMPUS
+            try:  # en otro sitio de unir.net se confirma que es un aula y que la sesión está iniciada
+                if self._acotar(p._impl_obj.evaluate(JS_DENTRO_DE_MOODLE, None), 5):
+                    return m[1]
+            except Exception:
+                pass
+        return ""
+
     def _t_iniciar_sesion(self):
         self._abrir(True)
         self._ctx.on("response", self._anotar_recorrido)
         self.emitir("sesion", estado="esperando",
                     mensaje="Se abrió una ventana de Microsoft Edge. Inicia sesión allí con tu cuenta de UNIR.")
-        self.page.goto(CAMPUS + "/my/", wait_until="domcontentloaded")
+        self.page.goto(self.campus + "/my/", wait_until="domcontentloaded")
+        # Si la cuenta no existe en un campus se prueba el siguiente, en la misma ventana.
+        siguientes = [c + "/my/" for c in (CAMPUS, *OTROS_CAMPUS) if c != self.campus] + [PORTAL]
         fin = time.time() + 600
         listo = rechazada = False
         while time.time() < fin and not listo:
@@ -742,21 +775,40 @@ class Motor:
             paginas = self._ctx.pages if self._ctx else []
             if not paginas:
                 break
-            ahora_rechazada = any(self._cuenta_rechazada(p) for p in paginas)
-            if ahora_rechazada and not rechazada:
+            con_error = [p for p in paginas if self._cuenta_rechazada(p)]
+            if con_error and siguientes:
+                destino = siguientes.pop(0)
+                self._log(f"la cuenta no existe en {urlsplit(con_error[0].url).hostname}; "
+                          f"se prueba {urlsplit(destino).hostname}")
+                self.emitir("sesion", estado="esperando", mensaje=(
+                    "Tu cuenta no está en los campus que conoce la app. En la ventana de Edge entra al portal de "
+                    "UNIR y haz clic en «Acceder a mis aulas»." if destino == PORTAL else
+                    "Tu cuenta no está en ese campus de UNIR; se prueba otro. Si Edge vuelve a pedir "
+                    "tus datos, escríbelos otra vez."))
+                rechazada = False
+                try:
+                    con_error[0].goto(destino, wait_until="domcontentloaded")
+                except Exception as e:
+                    self._log(f"no abrió {urlsplit(destino).hostname}: {type(e).__name__}")
+                continue
+            if con_error and not rechazada:
                 # La ventana se deja abierta para que la persona lea el error y pueda corregirlo allí.
                 self._log("UNIR no tiene una cuenta asociada al usuario que inició sesión")
                 self.emitir("sesion", estado="esperando",
                             mensaje="UNIR respondió que no hay ninguna cuenta del campus asociada a ese usuario. "
                                     "Cierra la ventana de Edge y haz clic en Conectar para probar con otro usuario.")
-            rechazada = ahora_rechazada
+            rechazada = bool(con_error)
             try:
                 paginas[-1].wait_for_timeout(1000)  # deja que Playwright procese los eventos
             except Exception:
                 time.sleep(0.3)
             # El error puede servirse en la propia dirección /my/: se mira después de dejarla cargar.
-            listo = any(RE_MY.match(p.url or "") for p in paginas) \
-                and not any(self._cuenta_rechazada(p) for p in paginas)
+            abierto = self._campus_abierto(paginas)
+            if abierto:
+                listo = True
+                if abierto != self.campus:
+                    self._log(f"campus de esta cinta: {urlsplit(abierto).hostname}")
+                    self.estado.fijar("campus", abierto)
         if not listo:
             if rechazada:  # guardar esta sesión repetiría el rechazo en el siguiente intento
                 self._olvidar_sesion()
@@ -793,7 +845,7 @@ class Motor:
             fallo = (r or {}).get("error", "sin respuesta")
             self._log(f"clasificación, intento {intento}: {fallo}")
             if intento == 1:
-                self._ir(CAMPUS + "/my/")
+                self._ir(self.campus + "/my/")
                 self._campus_listo()
         return None, fallo
 
@@ -801,7 +853,7 @@ class Motor:
         """Plan B: los cursos enlazados en «Mis cursos» o, si no, en la página de inicio."""
         for ruta in ("/my/courses.php", "/my/"):
             try:
-                self._ir(CAMPUS + ruta)
+                self._ir(self.campus + ruta)
                 self._campus_listo()
                 self.page.wait_for_selector('a[href*="/course/view.php"]', timeout=20_000)
             except (SesionVencida, Cancelado):
@@ -821,8 +873,8 @@ class Motor:
     def _t_cursos(self):
         self._listo()
         self.emitir("estado", texto="LEYENDO MATERIAS")
-        if not RE_MY.match(self.page.url or ""):
-            self._ir(CAMPUS + "/my/")
+        if not self._en_mi_campus(self.page.url):
+            self._ir(self.campus + "/my/")
         self._campus_listo()
         datos, fallo = self._leer_clasificacion()
         if not datos:
@@ -859,7 +911,7 @@ class Motor:
         self.emitir("cursos", cursos=resumen_cursos(self.estado.copia()))
 
     def _secciones(self, cid: int) -> dict[str, str]:
-        self._ir(f"{CAMPUS}/course/view.php?id={int(cid)}")
+        self._ir(f"{self.campus}/course/view.php?id={int(cid)}")
         self.page.wait_for_timeout(1200)
         mapa = self._eval(r"""() => { const r = {};
             document.querySelectorAll('a[href*="/mod/lti/view.php"]').forEach(a => {
@@ -867,7 +919,7 @@ class Motor:
                 const m = a.href.match(/[?&]id=(\d+)/);
                 if (t && m && !(t in r)) r[t] = m[1]; });
             return r; }""")
-        return {t: f"{CAMPUS}/mod/lti/launch.php?id={int(mid)}" for t, mid in mapa.items()}
+        return {t: f"{self.campus}/mod/lti/launch.php?id={int(mid)}" for t, mid in mapa.items()}
 
     def _carpeta_curso(self, cur: dict) -> Path:
         return carpeta_de(self.perfil["carpeta"], cur)
