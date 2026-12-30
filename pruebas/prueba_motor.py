@@ -102,7 +102,9 @@ m.listas["temario"][0]["firma"] = "h:2"
 m.llamadas.clear()
 m._t_escanear(["14428"], False)
 it = est.curso(14428)["items"]
-assert "av:Viejo" not in it, "no se limpió lo desaparecido"
+assert "av:Viejo" in it, "una sola lista incompleta no debe quitar una pieza pendiente"
+m._t_escanear(["14428"], False); assert it["av:Viejo"]["ausencias"] == 2
+m._t_escanear(["14428"], False); assert "av:Viejo" not in it, "no se limpió lo desaparecido"
 assert it["prog"]["estado"] == "descargado", it["prog"]
 assert it["tema:01"]["estado"] == "actualizado", it["tema:01"]
 # revisión automática al rato: la programación no se regenera

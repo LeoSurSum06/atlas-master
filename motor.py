@@ -46,6 +46,7 @@ VIGILANTE_DETENER = 20    # segundos que se espera a Detener antes de cerrar Edg
 DESCARGA_INICIO = 90       # segundos que se espera a que empiece un video; lo normal son 2 o 3
 DESCARGA_SIN_AVANCE = 180  # segundos sin recibir datos antes de dar una descarga por perdida
 REINTENTOS_MAX = 5         # intentos fallidos tras los que la revisión automática deja de reintentar
+AUSENCIAS_MAX = 3          # revisiones seguidas sin ver una pieza pendiente antes de quitarla
 IGNORAR_CLASE = re.compile(r"^(Duración|Impartidor|He visto|No has|Has asistido|Ver grabación|Descarga)")
 
 
@@ -1113,12 +1114,16 @@ class Motor:
                     cur["prog_revisada"] = desde
                 vistos = {it["key"] for it in encontrados}
                 if encontrados:
-                    # Lo que desapareció del campus y no se había descargado deja de ofrecerse.
+                    # Lo que falta en el campus y no se había descargado deja de ofrecerse, pero solo tras varias
+                    # revisiones seguidas: a veces el campus muestra una lista incompleta.
                     for key in [key for key, it in items.items()
                                 if it.get("seccion") == k and key not in vistos
                                 and it.get("estado") in ("pendiente", "sin_grabacion", "actualizado")
                                 and not buscar_existente(carpeta / (it.get("sub") or ""), it.get("base") or "")]:
-                        del items[key]
+                        items[key]["ausencias"] = (items[key].get("ausencias") or 0) + 1
+                        if items[key]["ausencias"] >= AUSENCIAS_MAX:
+                            self._log(f"curso {cid}, {etq}: se quita «{items[key].get('titulo')}», ya no está en el campus")
+                            del items[key]
                 for orden, it in enumerate(encontrados):
                     prev = items.get(it["key"])
                     if prev is None:
@@ -1127,6 +1132,7 @@ class Motor:
                     prev.update(titulo=it["titulo"], base=it["base"], orden=orden, visto=desde,
                                 url=it.get("url"), firma_remota=it.get("firma"),
                                 original=it.get("original"), ocurrencia=it.get("ocurrencia", 0))
+                    prev.pop("ausencias", None)
                     if it.get("sub"):
                         prev["sub"] = it["sub"]
                     if not it.get("disponible", True):
