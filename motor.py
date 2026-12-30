@@ -59,7 +59,8 @@ JS_CUENTA_RECHAZADA = r"""() => /(^|\.)unir\.net$/.test(location.hostname) && !!
 
 # Diagnóstico: enlaces, botones y títulos de una página, para aprender cómo ofrece el campus sus archivos.
 # Lo que habla de documentos o descargas va primero, aunque esté dentro de un menú cerrado.
-JS_ESTRUCTURA = r"""() => { const todos = [...document.querySelectorAll('h1,h2,h3,h4,button,a,select,video,iframe,[role=button],[role=tab]')];
+JS_ESTRUCTURA = r"""() => { const todos = [...document.querySelectorAll('h1,h2,h3,h4,button,a,select,video,iframe,[role=button],[role=tab]')]
+        .filter(e => !e.closest('.usermenu, #usernavigation, [id*="user-menu"], [class*="userinitials"]'));  // sin el nombre de la persona
     const clave = e => /documentaci|descarg/i.test((e.textContent || '') + (e.title || ''));
     return [...todos.filter(clave).slice(0, 60), ...todos.filter(e => !clave(e) && (e.offsetParent !== null
         || e.tagName === 'IFRAME')).slice(0, 110)].map(e => {
@@ -1045,7 +1046,12 @@ class Motor:
         for m in self.page.frames[:8]:
             lineas.append(f"-- marco {ruta_segura(m.url)}")
             try:
-                lineas += self._acotar(m._impl_obj.evaluate(JS_ESTRUCTURA, None), 15)
+                estructura = self._acotar(m._impl_obj.evaluate(JS_ESTRUCTURA, None), 15)
+                if len(estructura) < 8:  # página casi vacía: puede ser un error o un «cargando»
+                    texto = self._acotar(m._impl_obj.evaluate(
+                        "() => document.body && !document.querySelector('.usermenu, #usernavigation') ? document.body.innerText.trim().replace(/\\s+/g, ' ').slice(0, 200) : ''", None), 10)
+                    lineas.append("texto: " + re.sub(r"\S+@\S+", "…", texto))
+                lineas += estructura
             except Exception as e:
                 lineas.append(f"(no se pudo leer: {type(e).__name__})")
         try:
@@ -1403,7 +1409,7 @@ class Motor:
             self.page.wait_for_timeout(1500)
         return intento()
 
-    def _abrir_lista(self, url: str, selector: str):
+    def _abrir_lista(self, url: str, selector: str, titulo_vacia: str = ""):
         """Abre una sección y espera su lista. A veces no carga a la primera: se intenta dos veces."""
         for intento in (1, 2):
             self._ir(url)
@@ -1411,6 +1417,8 @@ class Motor:
                 self.page.wait_for_selector(selector, timeout=45_000)
                 return
             except PWTimeout:
+                if titulo_vacia and self._eval("(t) => document.body.innerText.includes(t)", titulo_vacia):
+                    raise  # la página sí cargó: es que no tiene elementos
                 self._anotar_estructura(f"la lista no cargó (intento {intento})")
                 if intento == 2:
                     raise
@@ -1418,7 +1426,7 @@ class Motor:
 
     def _listar_clases(self, cid: int, url: str) -> list[dict]:
         try:
-            self._abrir_lista(url, ".session-box")
+            self._abrir_lista(url, ".session-box", "Listado de sesiones")
         except PWTimeout:
             return []
         self._esperar_clases()
