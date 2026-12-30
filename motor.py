@@ -44,6 +44,7 @@ PROG_CADA_HORAS = 20    # la revisión automática regenera la programación com
 VIDEO_MAX_MEMORIA = 400 * 1_048_576
 VIGILANTE_DETENER = 20    # segundos que se espera a Detener antes de cerrar Edge a la fuerza
 DESCARGA_INICIO = 90       # segundos que se espera a que empiece un video; lo normal son 2 o 3
+DESCARGA_CON_PESTANA = 120  # segundos si el reproductor ya abrió la pestaña de la descarga
 DESCARGA_SIN_AVANCE = 180  # segundos sin recibir datos antes de dar una descarga por perdida
 REINTENTOS_MAX = 5         # intentos fallidos tras los que la revisión automática deja de reintentar
 AUSENCIAS_MAX = 3          # revisiones seguidas sin ver una pieza pendiente antes de quitarla
@@ -1040,10 +1041,11 @@ class Motor:
             {t: f"{self.campus}/mod/lti/launch.php?id={int(mid)}" for t, mid in mapa.items()}
 
     # ---- diagnóstico
-    def _anotar_estructura(self, titulo: str):
+    def _anotar_estructura(self, titulo: str, page=None):
         """Guarda en diagnostico.txt, en este PC, los botones y enlaces de la página y sus marcos."""
-        lineas = [f"== {time.strftime('%Y-%m-%d %H:%M:%S')} {titulo} · {ruta_segura(self.page.url)}"]
-        for m in self.page.frames[:8]:
+        page = page or self.page
+        lineas = [f"== {time.strftime('%Y-%m-%d %H:%M:%S')} {titulo} · {ruta_segura(page.url)}"]
+        for m in page.frames[:8]:
             lineas.append(f"-- marco {ruta_segura(m.url)}")
             try:
                 estructura = self._acotar(m._impl_obj.evaluate(JS_ESTRUCTURA, None), 15)
@@ -1414,7 +1416,13 @@ class Motor:
         for intento in (1, 2):
             self._ir(url)
             try:
-                self.page.wait_for_selector(selector, timeout=45_000)
+                try:
+                    self.page.wait_for_selector(selector, timeout=15_000)
+                except PWTimeout:
+                    if intento == 1 and self._eval("() => !document.body.innerText.trim()"):
+                        self._log("la página sigue en blanco; se abre otra vez")
+                        continue
+                    self.page.wait_for_selector(selector, timeout=30_000)
                 return
             except PWTimeout:
                 if titulo_vacia and self._eval("(t) => document.body.innerText.includes(t)", titulo_vacia):
@@ -1477,9 +1485,11 @@ class Motor:
                     pass
             raise
 
-    def _clic_descarga(self, accion, espera: int, ext_defecto: str, progreso=None, sin_red: int = 0) -> Path | None:
+    def _clic_descarga(self, accion, espera: int, ext_defecto: str, progreso=None, sin_red: int = 0,
+                       con_pestana: int = 0) -> Path | None:
         """Hace clic y devuelve el archivo descargado (en la carpeta temporal), venga en esta pestaña o en otra.
-        Con `sin_red`, deja de esperar si en esos segundos el clic no provocó ninguna petición."""
+        Con `sin_red`, deja de esperar si en esos segundos el clic no provocó ninguna petición.
+        Con `con_pestana`, espera hasta esos segundos si se abrió una pestaña, y falla si no entrega nada."""
         descargas, nuevas = [], []
 
         def on_dl(d):
@@ -1515,10 +1525,10 @@ class Motor:
         try:
             self._log("clic para descargar")
             accion()
-            fin = time.time() + espera
-            while not descargas and time.time() < fin:
+            inicio = time.time()
+            while not descargas and time.time() - inicio < (max(espera, con_pestana) if nuevas else espera):
                 self._chk()
-                if sin_red and not pedidas and not nuevas and time.time() > fin - espera + sin_red:
+                if sin_red and not pedidas and not nuevas and time.time() - inicio > sin_red:
                     self._log("el botón no hizo nada")
                     break
                 page.wait_for_timeout(400)
@@ -1573,6 +1583,11 @@ class Motor:
                         destino = self.dir_tmp / f"dl_{uuid.uuid4().hex}{ext}"
                         destino.write_bytes(r.body())
                         break
+                if con_pestana and nuevas and not destino:
+                    for p in nuevas:
+                        if not p.is_closed():
+                            self._anotar_estructura("pestaña abierta sin descarga", p)
+                    raise RuntimeError("el reproductor no entregó el video a tiempo")
         finally:
             for p in nuevas:
                 self._cerrar_pagina(p)
@@ -1772,7 +1787,8 @@ class Motor:
                 boton = marco.locator("[title^='Descargar'], [aria-label^='Descargar']")
             if boton.count():
                 self._log("se prueba el botón Descargar del reproductor")
-                return self._clic_descarga(lambda: boton.first.click(timeout=15_000), 45, ".mp4", self._progreso(item["titulo"]))
+                return self._clic_descarga(lambda: boton.first.click(timeout=15_000), 45, ".mp4",
+                                           self._progreso(item["titulo"]), con_pestana=DESCARGA_CON_PESTANA)
         return None
 
     def _bajar_clases(self, cid, url, carpeta, keys):

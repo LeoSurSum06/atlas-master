@@ -111,6 +111,27 @@ with sync_playwright() as pw:
     m._ir(m.campus + "/vacia")
     m.page.set_content("<button id=t onclick=\"location='/tarda.txt'\">x</button>")
     assert m._clic_descarga(lambda: m.page.click("#t"), 60, ".mp4", sin_red=2).stat().st_size == 2
+    # si el botón abre una pestaña, se espera más; si no entrega nada, falla para que se repita
+    m._ctx.route("**/lenta", lambda r: r.fulfill(content_type="text/html",
+        body="<script>setTimeout(() => location = '/tarda.txt', 4000)</script>preparando"))
+    m._ctx.route("**/muerta", lambda r: r.fulfill(content_type="text/html", body="preparando"))
+    abiertas = len(m._ctx.pages)
+    for ruta, entrega in (("/lenta", True), ("/muerta", False)):
+        m._ir(m.campus + "/vacia")
+        m.page.set_content(f"<button id=p onclick=\"window.open('{ruta}')\">x</button>")
+        try:
+            tmp = m._clic_descarga(lambda: m.page.click("#p"), 2, ".mp4", con_pestana=15 if entrega else 4)
+            assert entrega and tmp.stat().st_size == 2
+        except RuntimeError as e:
+            assert not entrega and "a tiempo" in str(e), e
+        assert len(m._ctx.pages) == abiertas, (ruta, [p.url for p in m._ctx.pages])
+    # una lista que se queda en blanco se vuelve a abrir pronto
+    veces = []
+    m._ctx.route("**/blanca", lambda r: (veces.append(1), r.fulfill(content_type="text/html",
+        body="" if len(veces) == 1 else "<p class=lista>ya</p>"))[1])
+    t0 = time.time()
+    m._abrir_lista(m.campus + "/blanca", ".lista")
+    assert len(veces) == 2 and time.time() - t0 < 30, veces
     m._cerrar_ctx(guardar=False)
 srv.shutdown()
 print("documentación: bien")
