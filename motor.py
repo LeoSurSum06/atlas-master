@@ -1477,8 +1477,9 @@ class Motor:
                     pass
             raise
 
-    def _clic_descarga(self, accion, espera: int, ext_defecto: str, progreso=None) -> Path | None:
-        """Hace clic y devuelve el archivo descargado (en la carpeta temporal), venga en esta pestaña o en otra."""
+    def _clic_descarga(self, accion, espera: int, ext_defecto: str, progreso=None, sin_red: int = 0) -> Path | None:
+        """Hace clic y devuelve el archivo descargado (en la carpeta temporal), venga en esta pestaña o en otra.
+        Con `sin_red`, deja de esperar si en esos segundos el clic no provocó ninguna petición."""
         descargas, nuevas = [], []
 
         def on_dl(d):
@@ -1488,7 +1489,7 @@ class Motor:
             nuevas.append(p)
             p.on("download", on_dl)
 
-        red = []
+        red, pedidas = [], []
 
         def on_resp(x):
             try:
@@ -1499,6 +1500,7 @@ class Motor:
 
         page, ctx = self.page, self._ctx
         ctx.on("response", on_resp)
+        ctx.on("request", pedidas.append)
         page.on("download", on_dl)
         ctx.on("page", on_page)
         try:
@@ -1507,11 +1509,15 @@ class Motor:
             fin = time.time() + espera
             while not descargas and time.time() < fin:
                 self._chk()
+                if sin_red and not pedidas and not nuevas and time.time() > fin - espera + sin_red:
+                    self._log("el botón no hizo nada")
+                    break
                 page.wait_for_timeout(400)
         finally:
             page.remove_listener("download", on_dl)
             ctx.remove_listener("page", on_page)
             ctx.remove_listener("response", on_resp)
+            ctx.remove_listener("request", pedidas.append)
         self._log(f"descarga {'iniciada' if descargas else 'no iniciada'}; pestañas nuevas: {len(nuevas)}")
         if not descargas and not nuevas:
             try:  # el campus puede explicar en pantalla por qué no la entrega
@@ -1725,7 +1731,7 @@ class Motor:
                     self.page.locator(sel).nth(posiciones[oc]).click()
                     self.page.wait_for_timeout(3000)
                     boton = self.page.locator("button", has_text="Descargar video").first
-                    tmp = self._clic_descarga(boton.click, DESCARGA_INICIO, ".mp4", self._progreso(item["titulo"]))
+                    tmp = self._clic_descarga(boton.click, DESCARGA_INICIO, ".mp4", self._progreso(item["titulo"]), sin_red=12)
                     if not tmp:
                         tmp = self._descargar_panopto(item)
                     return tmp

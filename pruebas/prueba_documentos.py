@@ -1,7 +1,7 @@
 """Prueba con navegador real y un Moodle simulado: la Documentación de cada docente se lista y se
 descarga con sus subcarpetas. Usa Edge (Windows) o el Chrome que indique la variable CHROME.
 No forma parte de la comprobación automática."""
-import os, sys, tempfile, threading
+import os, sys, tempfile, threading, time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -43,6 +43,10 @@ class H(BaseHTTPRequestHandler):
             self.send_response(200); self.send_header("Content-Type", "video/mp4")
             self.send_header("Content-Disposition", "attachment; filename=v.mp4"); self.send_header("Content-Length", "50000"); self.end_headers()
             self.wfile.write(b"0" * (1000 if cortes == 1 else 50000)); self.wfile.flush(); self.close_connection = True; return
+        if ruta == "/tarda.txt":
+            time.sleep(5)
+            self.send_response(200); self.send_header("Content-Type", "video/mp4"); self.send_header("Content-Length", "2")
+            self.send_header("Content-Disposition", "attachment; filename=v.mp4"); self.end_headers(); self.wfile.write(b"ok"); return
         if "download_folder" in ruta:
             cuerpo = b"PK zip"
             self.send_response(200); self.send_header("Content-Type", "application/zip")
@@ -95,6 +99,12 @@ with sync_playwright() as pw:
     m._cont = {"i": 0, "n": 1, "ok": 0, "fallas": []}
     m._bajar_audiovisuales(1, m.campus + "/av", raiz.parent / "3 Recursos audiovisuales", ["av:V1"])
     assert cortes == 2 and (raiz.parent / "3 Recursos audiovisuales" / "V1.mp4").stat().st_size == 50000, (cortes, m._cont)
+    # un botón que no hace nada no gasta la espera completa; uno que tarda en responder sí se espera
+    m.page.set_content("<button id=n>nada</button>"); t0 = time.time()
+    assert m._clic_descarga(lambda: m.page.click("#n"), 60, ".mp4", sin_red=2) is None and time.time() - t0 < 10
+    m._ir(m.campus + "/vacia")
+    m.page.set_content("<button id=t onclick=\"location='/tarda.txt'\">x</button>")
+    assert m._clic_descarga(lambda: m.page.click("#t"), 60, ".mp4", sin_red=2).stat().st_size == 2
     m._cerrar_ctx(guardar=False)
 srv.shutdown()
 print("documentación: bien")
