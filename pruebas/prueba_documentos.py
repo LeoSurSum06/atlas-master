@@ -13,11 +13,17 @@ from playwright.sync_api import sync_playwright
 
 PF = "/pluginfile.php/55/mod_folder/content/3/"
 PAGINAS = {
-    "/course/view.php": '<a href="/mod/lti/view.php?id=8">Temas</a>'
+    "/mod/folder/view.php?id=13": "Sin archivos a la vista",
+    "/clases": """<div id=l></div><script>
+        const caja = (t, d) => `<div class=session-box><p>10 sep. 2026</p><p>06:00</p><p>${t}</p>${d ? '<button class=dropdown-toggle>Descargas</button>' : ''}</div>`;
+        setTimeout(() => l.innerHTML = caja('CODIGO', false), 300);
+        setTimeout(() => l.innerHTML = caja('Semana 1', true), 7000);</script>""",
+    "/course/view.php": '<a class="nav-link" href="/course/format/proexperience/folders.php?id=1">Documentación</a><a href="/mod/lti/view.php?id=8">Temas</a>'
                         '<li id="module-12"><a href="/mod/folder/view.php?id=12">Lecturas</a>'
                         '<a href="/pluginfile.php/66/mod_folder/content/0/nota.txt?forcedownload=1">nota.txt</a></li>'
                         '<li id="module-99"><a href="/pluginfile.php/77/mod_folder/content/0/ajeno.txt">ajeno</a></li>',
-    "/mod/folder/index.php": '<a href="/mod/folder/view.php?id=11">Documentación Ana Pérez<span class="accesshide"> Carpeta</span></a>',
+    "/course/format/proexperience/folders.php": '<a href="/mod/folder/download_folder.php?id=13">Documentación Luis Gil</a>'
+        '<a href="/mod/folder/view.php?id=11">Documentación Ana Pérez<span class="accesshide"> Carpeta</span></a>',
     "/mod/folder/view.php?id=11": f'<a href="{PF}Gu%C3%ADa%201.pdf?forcedownload=1">a</a><a href="{PF}Gu%C3%ADa%201.docx?forcedownload=1">b</a>'
                                   f'<a href="{PF}Bloque%201/Lectura.pdf?forcedownload=1">c</a>',
 }
@@ -28,7 +34,11 @@ class H(BaseHTTPRequestHandler):
         ruta = urlsplit(self.path).path
         if self.path == "/mod/folder/view.php?id=12":  # carpeta mostrada dentro de la portada
             self.send_response(302); self.send_header("Location", "/course/view.php?id=1#module-12"); self.end_headers(); return
-        if "pluginfile" in ruta:
+        if "download_folder" in ruta:
+            cuerpo = b"PK zip"
+            self.send_response(200); self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Disposition", "attachment; filename=todo.zip")
+        elif "pluginfile" in ruta:
             cuerpo = ("contenido de " + unquote(ruta.rsplit("/", 1)[1])).encode()
             self.send_response(200); self.send_header("Content-Type", "application/octet-stream")
             self.send_header("ETag", '"abc"'); self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + ruta.rsplit("/", 1)[1])
@@ -58,17 +68,20 @@ with sync_playwright() as pw:
     m._escanear_curso(1, "2026-01-01T00:00:00")
     items = cur["items"]
     print(*[f"{it['titulo']} -> {it['sub']}/{it['base']}" for it in items.values()], sep="\n")
-    assert len(items) == 4 and not any("ajeno" in it["titulo"] for it in items.values())
+    assert len(items) == 5 and not any("ajeno" in it["titulo"] for it in items.values())
     m._t_descargar([{"cid": "1", "key": k} for k in items])
     raiz = m._carpeta_curso(cur) / "5 Documentación"
     hay = {p.relative_to(raiz).as_posix(): p.read_text(encoding="utf-8") for p in raiz.rglob("*") if p.is_file()}
     assert hay == {"Documentación Ana Pérez/Guía 1 (pdf).pdf": "contenido de Guía 1.pdf",
                    "Documentación Ana Pérez/Guía 1 (docx).docx": "contenido de Guía 1.docx",
                    "Documentación Ana Pérez/Bloque 1/Lectura.pdf": "contenido de Lectura.pdf",
+                   "Documentación Luis Gil/Documentación Luis Gil.zip": "PK zip",
                    "Lecturas/nota.txt": "contenido de nota.txt"}, hay
     assert all(it["estado"] == "descargado" for it in items.values())
     m._escanear_curso(1, "2026-01-02T00:00:00")  # una segunda revisión no vuelve a ofrecer nada
-    assert len(items) == 4 and all(it["estado"] == "descargado" for it in items.values()), items
+    assert len(items) == 5 and all(it["estado"] == "descargado" for it in items.values()), items
+    c = m._listar_clases(1, m.campus + "/clases")  # la lista tarda en mostrar los nombres definitivos
+    assert [(x["base"], x["disponible"]) for x in c] == [("2026-09-10 0600 - Semana 1", True)], c
     m._cerrar_ctx(guardar=False)
 srv.shutdown()
 print("documentación: bien")

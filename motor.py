@@ -238,6 +238,42 @@ def buscar_existente(carpeta: Path, base: str) -> Path | None:
     return None
 
 
+def sesion_de(base: str) -> str:
+    """Fecha y hora de una clase, que la identifican mejor que el nombre: el campus muestra a veces un
+    código provisional antes del nombre definitivo. Vacío si la clase no tiene fecha."""
+    m = re.match(r"\d{4}-\d\d-\d\d \d{4}(?= - )", base or "")
+    return m[0] if m else ""
+
+
+def unificar_clases(items: dict, encontrados: list[dict]) -> list[dict]:
+    """Casa cada clase encontrada con la que ya se conocía de la misma fecha y hora, aunque haya cambiado
+    de nombre, y quita de `items` los duplicados sin descargar. Dos clases a la misma hora no se tocan."""
+    veces: dict[str, int] = {}
+    for e in encontrados:
+        veces[sesion_de(e["base"])] = veces.get(sesion_de(e["base"]), 0) + 1
+    out = []
+    for e in encontrados:
+        s = sesion_de(e["base"])
+        if not s or veces[s] > 1:
+            out.append(e)
+            continue
+        previas = [k for k, it in items.items() if it.get("seccion") == "clases" and sesion_de(it.get("base") or "") == s]
+        guardadas = [k for k in previas if items[k].get("estado") in ("descargado", "actualizado")]
+        conserva = e["key"]
+        if guardadas:
+            conserva = e["key"] if e["key"] in guardadas else guardadas[0]
+        elif not e.get("disponible", True):  # nombre provisional: manda el que ya tenía grabación
+            conserva = next((k for k in previas if items[k].get("estado") == "pendiente"), e["key"])
+        for k in previas:
+            if k != conserva and k not in guardadas:
+                del items[k]
+        if conserva != e["key"]:
+            it = items[conserva]
+            e = dict(e, key=conserva, base=it["base"], titulo=it.get("titulo") or it["base"], disponible=True)
+        out.append(e)
+    return out
+
+
 def pieza_documento(cmid: int, carpeta: str, href: str) -> dict | None:
     """Una pieza a partir del enlace de un archivo de una carpeta de Moodle:
     …/pluginfile.php/<contexto>/mod_folder/content/<revisión>/<subcarpetas>/<archivo>"""
@@ -977,7 +1013,11 @@ class Motor:
                 return t && m ? m[1] + ':' + t : ''; }).filter(Boolean))].slice(0, 25)""") or []
             self._log(f"curso {cid}, sin {', '.join(faltan)}. En el menú: {' | '.join(otras)}")
         self._carpetas_moodle = {(int(cid), int(k)): v for k, v in self._enlaces_carpetas().items()}
-        return {"Documentación": f"{self.campus}/mod/folder/index.php?id={int(cid)}"} | \
+        # Enlace «Documentación» de la barra superior; si no está, el índice de carpetas de Moodle.
+        docs = self._eval(r"""() => { const a = document.querySelector('a[href*="/folders.php"]'); return a ? a.href : ''; }""")
+        if not (docs or "").startswith(self.campus + "/"):
+            docs = f"{self.campus}/mod/folder/index.php?id={int(cid)}"
+        return {"Documentación": docs} | \
             {t: f"{self.campus}/mod/lti/launch.php?id={int(mid)}" for t, mid in mapa.items()}
 
     # ---- diagnóstico
@@ -1110,6 +1150,8 @@ class Motor:
             carpeta = raiz / carp
             with self.estado.lock:
                 items = cur.setdefault("items", {})
+                if k == "clases":
+                    encontrados = unificar_clases(items, encontrados)
                 if k == "programacion" and encontrados and encontrados[0].get("firma"):
                     cur["prog_revisada"] = desde
                 vistos = {it["key"] for it in encontrados}
@@ -1195,18 +1237,23 @@ class Motor:
                 const c = a.cloneNode(true); c.querySelectorAll('.accesshide, .sr-only, .visually-hidden').forEach(x => x.remove());
                 const t = c.textContent.trim().replace(/\s+/g, ' ');
                 if (!r[m[1]] || t.length > r[m[1]].length) r[m[1]] = t; });
+            document.querySelectorAll('form[action*="/mod/folder/download_folder.php"]').forEach(f => {
+                const i = f.querySelector('input[name=id]'); if (i && !r[i.value]) r[i.value] = f.innerText.trim().replace(/\s+/g, ' '); });
             return r; }""") or {}
 
     def _listar_documentacion(self, cid: int, url: str) -> list[dict]:
         """Archivos de todas las carpetas de la materia, como «Documentación» de cada docente."""
         carpetas = {k: v for (c, k), v in getattr(self, "_carpetas_moodle", {}).items() if c == cid}
-        self._ir(url)  # índice de carpetas de Moodle: incluye las que no salen en el menú
-        self.page.wait_for_timeout(1000)
+        self._ir(url)
+        self.page.wait_for_timeout(3000)
         for k, nombre in self._enlaces_carpetas().items():
             if len(nombre) > len(carpetas.get(int(k), "")):
                 carpetas[int(k)] = nombre
+        if not carpetas:
+            self._anotar_estructura(f"curso {cid}, Documentación sin carpetas")
         out = {}
         for cmid, nombre in carpetas.items():
+            nombre = nombre or f"Carpeta {cmid}"
             self._chk()
             self._ir(f"{self.campus}/mod/folder/view.php?id={cmid}")
             self.page.wait_for_timeout(1500)
@@ -1215,14 +1262,19 @@ class Motor:
                 const caja = propia ? document : document.querySelector('#module-' + id);
                 return caja ? [...caja.querySelectorAll('a[href*="/mod_folder/content/"]')].map(a => a.href) : []; }""", cmid) or []
             for h in hrefs:
-                p = pieza_documento(cmid, nombre or f"Carpeta {cmid}", h)
+                p = pieza_documento(cmid, nombre, h)
                 if p:
                     out.setdefault(p["key"], p)
             self._log(f"curso {cid}, carpeta {cmid}: {len(hrefs)} archivos")
+            if not hrefs:  # no deja ver sus archivos sueltos: se ofrece la carpeta entera en un ZIP
+                out[f"doc:{cmid}:zip"] = {
+                    "key": f"doc:{cmid}:zip", "ext": "zip", "titulo": f"{nombre} (carpeta completa)", "base": limpiar(nombre, 90),
+                    "sub": limpiar(nombre, 60), "url": f"{self.campus}/mod/folder/download_folder.php?id={cmid}"}
         piezas = separar_repetidos(list(out.values()))
         for p in piezas:
             self._chk()
-            p["firma"] = self._firma_remota(p["url"])
+            if not p["key"].endswith(":zip"):  # pedir el ZIP obligaría al campus a crearlo
+                p["firma"] = self._firma_remota(p["url"])
         return piezas
 
     def _bajar_documentacion(self, cid, url, carpeta, keys):
@@ -1235,7 +1287,8 @@ class Motor:
                 href = item.get("url") or ""
                 if not href.startswith(self.campus + "/"):
                     raise RuntimeError("enlace no disponible")
-                href = href.split("?")[0] + "?forcedownload=1"
+                if "/pluginfile.php/" in href:
+                    href = href.split("?")[0] + "?forcedownload=1"
                 tmp = self._clic_descarga(lambda: self._eval(r"""(u) => { const a = document.createElement('a');
                     a.href = u; a.download = ''; document.body.append(a); a.click(); a.remove(); }""", href),
                     DESCARGA_INICIO, "", self._progreso(item["titulo"]))
@@ -1273,9 +1326,8 @@ class Motor:
             .map(b => { const h = b.querySelector('h3.video-title'); return h ? h.innerText.trim() : ''; })""")
 
     def _listar_audiovisuales(self, cid: int, url: str) -> list[dict]:
-        self._ir(url)
         try:
-            self.page.wait_for_selector("button.video-playlist-item-container", timeout=45_000)
+            self._abrir_lista(url, "button.video-playlist-item-container")
         except PWTimeout:
             return []
         self.page.wait_for_timeout(1500)
@@ -1296,13 +1348,38 @@ class Motor:
             descargas: [...b.querySelectorAll('button.dropdown-toggle')].some(x => /Descargas/.test(x.innerText))
         }))""")
 
+    def _esperar_clases(self, maximo: float = 40):
+        """La lista de clases se pinta por partes: primero códigos provisionales sin grabación y luego
+        los nombres. Se espera a que haya grabaciones y a que deje de cambiar."""
+        t0, antes, iguales = time.time(), None, 0
+        while time.time() - t0 < maximo:
+            self._chk()
+            ahora_ve = self._sesiones_en_pagina()
+            iguales = iguales + 1 if ahora_ve and ahora_ve == antes else 0
+            antes = ahora_ve
+            # Sin ninguna grabación puede ser que falte cargar: se da más tiempo antes de creerlo.
+            if iguales >= 3 and (any(s["descargas"] for s in ahora_ve) or time.time() - t0 > 20):
+                return
+            self.page.wait_for_timeout(1500)
+
+    def _abrir_lista(self, url: str, selector: str):
+        """Abre una sección y espera su lista. A veces no carga a la primera: se intenta dos veces."""
+        for intento in (1, 2):
+            self._ir(url)
+            try:
+                self.page.wait_for_selector(selector, timeout=45_000)
+                return
+            except PWTimeout:
+                if intento == 2:
+                    raise
+                self._log("la lista no cargó; se abre otra vez")
+
     def _listar_clases(self, cid: int, url: str) -> list[dict]:
-        self._ir(url)
         try:
-            self.page.wait_for_selector(".session-box", timeout=45_000)
+            self._abrir_lista(url, ".session-box")
         except PWTimeout:
             return []
-        self.page.wait_for_timeout(2000)
+        self._esperar_clases()
         out, vistos = [], set()
         for s in self._sesiones_en_pagina():
             base = base_clase(s["textos"])
@@ -1581,9 +1658,8 @@ class Motor:
                 self._fallo(item, e)
 
     def _bajar_audiovisuales(self, cid, url, carpeta, keys):
-        self._ir(url)
         sel = "button.video-playlist-item-container"
-        self.page.wait_for_selector(sel, timeout=45_000)
+        self._abrir_lista(url, sel)
         self.page.wait_for_timeout(1500)
         items = self.estado.curso(cid)["items"]
         for key in keys:
@@ -1599,6 +1675,8 @@ class Motor:
                 self.page.wait_for_timeout(3000)
                 boton = self.page.locator("button", has_text="Descargar video").first
                 tmp = self._clic_descarga(boton.click, DESCARGA_INICIO, ".mp4", self._progreso(item["titulo"]))
+                if not tmp:
+                    tmp = self._descargar_panopto(item)
                 self._guardar(cid, key, tmp, carpeta)
             except (SesionVencida, Cancelado):
                 raise
@@ -1608,19 +1686,35 @@ class Motor:
                 self._anotar_estructura(f"falló «{item['titulo']}»")
                 self._fallo(item, e)
 
+    def _descargar_panopto(self, item: dict) -> Path | None:
+        """El reproductor de Panopto, dentro de la página, trae su propio botón Descargar."""
+        for marco in self.page.frames:
+            if not (urlsplit(marco.url).hostname or "").endswith(".panopto.eu"):
+                continue
+            boton = marco.locator("button, a, [role=button]").filter(has_text=re.compile(r"^\s*Descargar"))
+            if not boton.count():
+                boton = marco.locator("[title^='Descargar'], [aria-label^='Descargar']")
+            if boton.count():
+                self._log("se prueba el botón Descargar del reproductor")
+                return self._clic_descarga(lambda: boton.first.click(timeout=15_000), 45, ".mp4", self._progreso(item["titulo"]))
+        return None
+
     def _bajar_clases(self, cid, url, carpeta, keys):
-        self._ir(url)
-        self.page.wait_for_selector(".session-box", timeout=45_000)
-        self.page.wait_for_timeout(2000)
+        self._abrir_lista(url, ".session-box")
+        self._esperar_clases()
         items = self.estado.curso(cid)["items"]
         for key in keys:
             item = items[key]
             self._empezar(item)
             try:
                 bases = [base_clase(s["textos"]) for s in self._sesiones_en_pagina()]
-                if item["base"] not in bases:
-                    raise RuntimeError("la sesión ya no aparece en la lista")
-                caja = self.page.locator(".session-box").nth(bases.index(item["base"]))
+                n = bases.index(item["base"]) if item["base"] in bases else -1
+                if n < 0:  # misma fecha y hora con otro nombre, si no hay duda de cuál es
+                    mismas = [i for i, b in enumerate(bases) if sesion_de(b) and sesion_de(b) == sesion_de(item["base"])]
+                    if len(mismas) != 1:
+                        raise RuntimeError("la sesión ya no aparece en la lista")
+                    n = mismas[0]
+                caja = self.page.locator(".session-box").nth(n)
                 caja.locator("button.dropdown-toggle", has_text="Descargas").first.click()
                 opcion = caja.locator("button.dropdown-item", has_text="Descargar grabación").first
                 try:

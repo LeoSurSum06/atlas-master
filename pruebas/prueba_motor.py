@@ -322,6 +322,24 @@ assert {"cid": "14428", "key": claves[2]} in M.para_reintentar(m.estado.datos, [
 m._guardar(14428, claves[2], None, T); m._guardar(14428, claves[2], None, T)
 assert {"cid": "14428", "key": claves[2]} not in M.para_reintentar(m.estado.datos, ["14428"])
 
+# 18 una clase se reconoce por fecha y hora aunque el campus cambie su nombre
+P, Q = "2026-09-10 0600 - 696073 CODIGO", "2026-09-10 0600 - Semana 1"
+def it_(base, estado): return {"seccion": "clases", "base": base, "titulo": base, "estado": estado}
+def en_(base, disp): return {"key": "clase:" + base, "base": base, "titulo": base, "disponible": disp}
+its = {"clase:" + Q: it_(Q, "descargado"), "clase:" + P: it_(P, "sin_grabacion")}
+r = M.unificar_clases(its, [en_(P, False)])                       # descargada y vuelve el código: se queda la descargada
+assert list(its) == ["clase:" + Q] and r[0]["key"] == "clase:" + Q, (its, r)
+its = {"clase:" + Q: it_(Q, "pendiente")}
+r = M.unificar_clases(its, [en_(P, False)]); assert r[0]["key"] == "clase:" + Q and r[0]["disponible"] and its
+its = {"clase:" + P: it_(P, "sin_grabacion")}
+r = M.unificar_clases(its, [en_(Q, True)]); assert r[0]["key"] == "clase:" + Q and not its   # llega el nombre real
+its = {"clase:" + P: it_(P, "descargado")}
+r = M.unificar_clases(its, [en_(Q, True)]); assert r[0]["key"] == "clase:" + P and its        # no se baja dos veces
+dos = [en_("2026-09-10 0600 - Grupo A", True), en_("2026-09-10 0600 - Grupo B", True)]
+its = {"clase:" + Q: it_(Q, "pendiente")}
+assert M.unificar_clases(its, dos) == dos and its                 # dos clases a la misma hora: no se tocan
+assert M.sesion_de("sin-fecha 0600 - x") == "" and M.sesion_de("2026-09-10  - x") == ""
+
 print("todas las pruebas pasaron")
 shutil.rmtree(T)
 
