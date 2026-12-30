@@ -41,6 +41,7 @@ MAX_RUTA = 250          # Windows corta en 260 caracteres; se deja margen para .
 PROG_CADA_HORAS = 20    # la revisión automática regenera la programación como mucho una vez al día
 VIDEO_MAX_MEMORIA = 400 * 1_048_576
 VIGILANTE_DETENER = 20    # segundos que se espera a Detener antes de cerrar Edge a la fuerza
+DESCARGA_INICIO = 90       # segundos que se espera a que empiece un video; lo normal son 2 o 3
 DESCARGA_SIN_AVANCE = 180  # segundos sin recibir datos antes de dar una descarga por perdida
 REINTENTOS_MAX = 5         # intentos fallidos tras los que la revisión automática deja de reintentar
 IGNORAR_CLASE = re.compile(r"^(Duración|Impartidor|He visto|No has|Has asistido|Ver grabación|Descarga)")
@@ -1206,6 +1207,13 @@ class Motor:
             page.remove_listener("download", on_dl)
             ctx.remove_listener("page", on_page)
         self._log(f"descarga {'iniciada' if descargas else 'no iniciada'}; pestañas nuevas: {len(nuevas)}")
+        if not descargas and not nuevas:
+            try:  # el campus puede explicar en pantalla por qué no la entrega
+                aviso = self._eval(r"""() => [...document.querySelectorAll('[role=alert], .alert, .toast, .modal.show')]
+                    .map(e => e.innerText.trim().replace(/\s+/g, ' ')).filter(Boolean).join(' | ').slice(0, 200)""", segundos=10)
+                self._log(f"mensaje del campus: {aviso or 'ninguno'}")
+            except Exception:
+                pass
         destino = None
         try:
             if descargas:
@@ -1265,8 +1273,8 @@ class Motor:
         cur = self.estado.curso(cid)
         item = cur["items"][key]
         if not tmp:
-            self._cont["fallas"].append(item.get("titulo"))
-            self.emitir("descarga", fase="error", titulo=item.get("titulo"))
+            # Agota la espera completa: pesa el doble para reintentarla sola menos veces.
+            self._fallo(item, RuntimeError("el campus no empezó la descarga"), peso=2)
             return
         carpeta.mkdir(parents=True, exist_ok=True)
         final = carpeta / f"{ajustar_base(carpeta, item['base'])}{tmp.suffix}"
@@ -1284,9 +1292,10 @@ class Motor:
         self._cont["ok"] += 1
         self.emitir("descarga", fase="fin", titulo=item.get("titulo"), i=self._cont["i"], n=self._cont["n"])
 
-    def _fallo(self, item: dict, e: Exception):
+    def _fallo(self, item: dict, e: Exception, peso: int = 1):
+        self._log(f"falló «{item.get('titulo')}» ({item.get('seccion')}): {self._texto_error(e)}")
         with self.estado.lock:
-            item["fallos"] = (item.get("fallos") or 0) + 1
+            item["fallos"] = (item.get("fallos") or 0) + peso
             self.estado.guardar()
         self._cont["fallas"].append(item.get("titulo"))
         self.emitir("descarga", fase="error", titulo=item.get("titulo"), mensaje=self._texto_error(e))
@@ -1407,7 +1416,7 @@ class Motor:
                 self.page.locator(sel).nth(posiciones[oc]).click()
                 self.page.wait_for_timeout(3000)
                 boton = self.page.locator("button", has_text="Descargar video").first
-                tmp = self._clic_descarga(boton.click, 300, ".mp4", self._progreso(item["titulo"]))
+                tmp = self._clic_descarga(boton.click, DESCARGA_INICIO, ".mp4", self._progreso(item["titulo"]))
                 self._guardar(cid, key, tmp, carpeta)
             except (SesionVencida, Cancelado):
                 raise
@@ -1432,7 +1441,7 @@ class Motor:
                 caja.locator("button.dropdown-toggle", has_text="Descargas").first.click()
                 opcion = caja.locator("button.dropdown-item", has_text="Descargar grabación").first
                 try:
-                    tmp = self._clic_descarga(opcion.click, 300, ".mp4", self._progreso(item["titulo"]))
+                    tmp = self._clic_descarga(opcion.click, DESCARGA_INICIO, ".mp4", self._progreso(item["titulo"]))
                 finally:
                     try:
                         self.page.keyboard.press("Escape")

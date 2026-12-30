@@ -310,6 +310,16 @@ assert not mc2._en_mi_campus(M.CAMPUS + "/my/")
 for malo in ("https://unir.net.malo.com", "http://campusonline.unir.net", "https://malo.com/x.unir.net", 7):
     est2.datos["campus"] = malo; assert mc2.campus == M.CAMPUS, malo
 
+# 17 una descarga que nunca empieza cuenta como fallo, y se reintenta sola pocas veces
+its[claves[2]].update(estado="pendiente"); its[claves[2]].pop("fallos", None)
+m._cont = {"i": 0, "n": 1, "ok": 0, "fallas": []}
+m._guardar(14428, claves[2], None, T)
+assert its[claves[2]]["fallos"] == 2 and len(m._cont["fallas"]) == 1
+assert "el campus no empezó la descarga" in (est.dir / "registro.log").read_text(encoding="utf-8")
+assert {"cid": "14428", "key": claves[2]} in M.para_reintentar(m.estado.datos, ["14428"])
+m._guardar(14428, claves[2], None, T); m._guardar(14428, claves[2], None, T)
+assert {"cid": "14428", "key": claves[2]} not in M.para_reintentar(m.estado.datos, ["14428"])
+
 print("todas las pruebas pasaron")
 shutil.rmtree(T)
 
