@@ -15,6 +15,7 @@ import time
 import unicodedata
 import uuid
 from pathlib import Path
+from urllib.parse import parse_qsl, urlsplit
 
 from playwright.sync_api import TimeoutError as PWTimeout
 
@@ -39,11 +40,16 @@ VIDEO_MAX_MEMORIA = 400 * 1_048_576
 VIGILANTE_DETENER = 20    # segundos que se espera a Detener antes de cerrar Edge a la fuerza
 DESCARGA_SIN_AVANCE = 180  # segundos sin recibir datos antes de dar una descarga por perdida
 REINTENTOS_MAX = 5         # intentos fallidos tras los que la revisión automática deja de reintentar
+INTENTOS_CUENTA = 3        # cuentas rechazadas por UNIR seguidas antes de dejar de abrir la ventana
 IGNORAR_CLASE = re.compile(r"^(Duración|Impartidor|He visto|No has|Has asistido|Ver grabación|Descarga)")
 
 
 JS_MOODLE_O_ANONIMO = r"""() => (typeof M !== 'undefined' && M.cfg && M.cfg.sesskey)
     || (document.body && document.body.classList.contains('notloggedin'))"""
+
+# Página de error del campus cuando Microsoft entrega una cuenta que UNIR no conoce.
+JS_CUENTA_RECHAZADA = r"""() => /(^|\.)unir\.net$/.test(location.hostname) && !!document.body
+    && /no existe ninguna cuenta asociada a tu usuario/i.test(document.body.innerText)"""
 
 # Pide las materias al propio Moodle, con la sesión de la página. Si alguna clasificación
 # falla, se piden todas juntas y se clasifican por fechas.
@@ -101,6 +107,18 @@ def clasificar_por_fechas(cursos: list[dict], ahora_s: float) -> dict:
         else:
             out["inprogress"].append(c)
     return out
+
+
+def pedir_selector(url: str) -> str | None:
+    """Dirección de inicio de sesión de Microsoft que obliga a elegir la cuenta, o None si no hay
+    que cambiarla. Sin esto, Edge entra solo con la cuenta de trabajo o estudio que tenga Windows."""
+    u = urlsplit(url)
+    if u.hostname != "login.microsoftonline.com" or not re.search(r"/oauth2/(v2\.0/)?authorize$", u.path):
+        return None
+    if any(k == "prompt" for k, _ in parse_qsl(u.query, keep_blank_values=True)):
+        return None
+    # Se añade al final sin tocar el resto: lleva valores firmados que no deben recodificarse.
+    return u._replace(query=(u.query + "&" if u.query else "") + "prompt=select_account").geturl()
 
 
 def matar_navegador(perfil_id: str) -> None:
@@ -529,14 +547,53 @@ class Motor:
         except Exception:
             pass
 
-    def _cerrar_ctx(self):
+    def _cerrar_ctx(self, guardar: bool = True):
         if self._ctx is not None:
-            self._guardar_sesion()
+            if guardar:
+                self._guardar_sesion()
             try:
                 self._acotar(self._ctx._impl_obj.close(None), 20)
             except Exception:
                 matar_navegador(self.perfil.get("id", ""))
         self._ctx = self.page = None
+
+    def _olvidar_sesion(self):
+        """Cierra Edge y borra de este PC la sesión guardada y el perfil del navegador."""
+        self._cerrar_ctx(guardar=False)
+        self.archivo_sesion.unlink(missing_ok=True)
+        for _ in range(10):  # Edge tarda un momento en soltar sus archivos
+            shutil.rmtree(self.dir_nav, ignore_errors=True)
+            if not self.dir_nav.exists():
+                return
+            time.sleep(0.5)
+        self._log("no se pudo borrar por completo el perfil del navegador")
+
+    def _elegir_cuenta(self, pagina):
+        """Hace que Microsoft pregunte con qué cuenta entrar en vez de usar la de Windows. Se usa
+        CDP porque page.route no ve las redirecciones, y el campus llega a Microsoft con una."""
+        def pausada(e):
+            try:
+                nueva = pedir_selector(e["request"]["url"])
+                if nueva:
+                    cdp.send("Fetch.fulfillRequest", {"requestId": e["requestId"], "responseCode": 302,
+                             "responseHeaders": [{"name": "Location", "value": nueva}]})
+                else:
+                    cdp.send("Fetch.continueRequest", {"requestId": e["requestId"]})
+            except Exception:
+                pass  # la pestaña se cerró o navegó a otra parte
+        try:
+            cdp = self._ctx.new_cdp_session(pagina)
+            cdp.on("Fetch.requestPaused", pausada)
+            cdp.send("Fetch.enable", {"patterns": [
+                {"urlPattern": "https://login.microsoftonline.com/*authorize*", "resourceType": "Document"}]})
+        except Exception as e:
+            self._log(f"no se pudo pedir el selector de cuentas: {str(e).splitlines()[0][:120] if str(e) else type(e).__name__}")
+
+    def _cuenta_rechazada(self, pagina) -> bool:
+        try:
+            return bool(self._acotar(pagina._impl_obj.evaluate(JS_CUENTA_RECHAZADA, None), 5))
+        except Exception:
+            return False  # la página está navegando o se cerró
 
     def _modo_oculto(self) -> bool:
         return self.estado.datos.get("modo_nav") == "oculto"
@@ -655,6 +712,9 @@ class Motor:
                 self.emitir("sesion", estado="requerida", mensaje="Conecta tu cuenta de UNIR para empezar.")
                 return False
             info = self._campus_listo()
+            if self._cuenta_rechazada(self.page):
+                self.emitir("sesion", estado="requerida", mensaje=self.MSJ_RECHAZADA)
+                return False
             if info["anonimo"]:
                 self.emitir("sesion", estado="requerida", mensaje="Conecta tu cuenta de UNIR para empezar.")
                 return False
@@ -685,13 +745,24 @@ class Motor:
             self._t_cursos()
             self._t_revisar_en_curso()
 
-    def _t_iniciar_sesion(self):
+    MSJ_RECHAZADA = ("Microsoft entró con una cuenta que UNIR no reconoce. Haz clic en Conectar y elige "
+                     "la cuenta con la que entras al campus, o «Usar otra cuenta» si no aparece.")
+
+    def _ventana_sesion(self, elegir: bool, mensaje: str):
         self._abrir(True)
-        self.emitir("sesion", estado="esperando",
-                    mensaje="Se abrió una ventana de Microsoft Edge. Inicia sesión allí con tu cuenta de UNIR.")
+        if elegir:
+            self._elegir_cuenta(self.page)
+            self._ctx.on("page", self._elegir_cuenta)
+        self.emitir("sesion", estado="esperando", mensaje=mensaje)
         self.page.goto(CAMPUS + "/my/", wait_until="domcontentloaded")
+
+    def _t_iniciar_sesion(self):
+        # Con una sesión guardada se intenta seguir con ella; sin ella, se pregunta la cuenta.
+        self._ventana_sesion(not self.archivo_sesion.exists(),
+                             "Se abrió una ventana de Microsoft Edge. Inicia sesión allí con tu cuenta de UNIR.")
         fin = time.time() + 600
         listo = False
+        rechazos = 0
         while time.time() < fin and not listo:
             self._chk()
             paginas = self._ctx.pages if self._ctx else []
@@ -699,11 +770,24 @@ class Motor:
                 self._cerrar_ctx()
                 self.emitir("sesion", estado="requerida", mensaje="Se cerró la ventana antes de iniciar sesión.")
                 return
+            if any(self._cuenta_rechazada(p) for p in paginas):
+                # Guardar esta sesión repetiría el rechazo en cada intento: se empieza de cero.
+                rechazos += 1
+                self._log(f"UNIR no reconoce la cuenta con la que entró Microsoft (intento {rechazos})")
+                self._olvidar_sesion()
+                if rechazos >= INTENTOS_CUENTA:
+                    self.emitir("sesion", estado="requerida", mensaje=self.MSJ_RECHAZADA)
+                    return
+                self._ventana_sesion(True, "UNIR no reconoce la cuenta con la que entró Microsoft. En la ventana de "
+                                           "Edge elige la cuenta con la que entras al campus, o «Usar otra cuenta».")
+                continue
             listo = any(RE_MY.match(p.url or "") for p in paginas)
             try:
                 paginas[-1].wait_for_timeout(1000)  # deja que Playwright procese los eventos
             except Exception:
                 time.sleep(0.3)
+            if listo and any(self._cuenta_rechazada(p) for p in paginas):
+                listo = False  # el error puede servirse en la propia dirección /my/
         if not listo:
             self._cerrar_ctx()
             self.emitir("sesion", estado="requerida", mensaje="Pasaron 10 minutos sin iniciar sesión.")
@@ -715,9 +799,7 @@ class Motor:
             self._t_revisar_en_curso()
 
     def _t_cerrar_sesion(self):
-        self._cerrar_ctx()
-        shutil.rmtree(self.dir_nav, ignore_errors=True)
-        self.archivo_sesion.unlink(missing_ok=True)
+        self._olvidar_sesion()
         self.estado.fijar("usuario", "")
         self.emitir("sesion", estado="requerida", mensaje="Sesión cerrada en este PC.")
 

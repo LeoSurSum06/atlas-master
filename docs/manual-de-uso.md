@@ -137,6 +137,7 @@ El material del campus pertenece a UNIR y a sus docentes. Úsalo para estudiar y
 | Aviso: la app necesita Microsoft Edge instalado | Instala o actualiza Microsoft Edge y abre la app otra vez |
 | La ventana de la app sale en blanco | Falta el componente Microsoft Edge WebView2 Runtime. Instálalo desde el sitio de Microsoft y abre la app otra vez |
 | Aviso: la sesión del campus venció | Haz clic en Conectar e inicia sesión de nuevo |
+| UNIR dice que no existe ninguna cuenta asociada a tu usuario | Edge entró solo con otra cuenta de Microsoft, por ejemplo la que tiene Windows. La app borra ese intento y vuelve a abrir la ventana para que elijas la cuenta: escoge la que usas en el campus o Usar otra cuenta |
 | Pasaron 10 minutos sin iniciar sesión | Haz clic en Conectar otra vez |
 | Una pieza no se pudo grabar | La app la reintenta sola en las próximas revisiones automáticas. Si no quieres esperar, entra en la materia y haz clic en Grabar selección. Si vuelve a fallar, activa Mostrar Edge mientras trabaja en Ajustes, repite y envía el texto del aviso rojo a quien te pasó la app |
 | Una materia no aparece donde la esperas | Mira en las otras teclas del selector, porque UNIR la clasifica por fechas. Si la ocultaste en el campus, vuelve a mostrarla allá |
