@@ -9,7 +9,7 @@ De cada materia baja cuatro secciones:
 | Sección | Qué descarga | Ejemplo de nombre |
 | --- | --- | --- |
 | Programación semanal | El PDF completo de la programación | Programación semanal.pdf |
-| Temario | Un PDF por tema | Tema 02 - El texto como dato.pdf |
+| Temario (o Temas) | Un PDF por tema | Tema 02 - El texto como dato.pdf |
 | Recursos audiovisuales | Cada video de la lista | 01.01. Aplicaciones del procesamiento de lenguaje natural.mp4 |
 | Clases | La grabación de cada sesión | 2026-04-07 1200 - Alfredo Madrid - Tema 3.mp4 |
 
@@ -42,7 +42,7 @@ En el centro, cada materia es una etiqueta de casete con su número, nombre y fe
 | Medidor | Sección |
 | --- | --- |
 | PS | Programación semanal |
-| TE | Temario |
+| TE | Temario (o Temas) |
 | AV | Recursos audiovisuales |
 | CL | Clases |
 

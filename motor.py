@@ -34,6 +34,7 @@ SECCIONES = [
     ("audiovisuales", "Recursos audiovisuales", "3 Recursos audiovisuales", "B"),
     ("clases", "Clases", "4 Clases", "B"),
 ]
+OTROS_NOMBRES = {"Temas": "Temario"}  # el campus de Educación llama así al Temario
 CLASIF = {"inprogress": "en_curso", "future": "por_cursar", "past": "cursada"}
 MESES = {"ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6, "jul": 7,
          "ago": 8, "sep": 9, "set": 9, "oct": 10, "nov": 11, "dic": 12}
@@ -55,14 +56,18 @@ JS_CUENTA_RECHAZADA = r"""() => /(^|\.)unir\.net$/.test(location.hostname) && !!
     && /no existe ninguna cuenta asociada a tu usuario/i.test(document.body.innerText)"""
 
 # Diagnóstico: enlaces, botones y títulos de una página, para aprender cómo ofrece el campus sus archivos.
-JS_ESTRUCTURA = r"""() => [...document.querySelectorAll('h1,h2,h3,h4,button,a,select,video,iframe,[role=button],[role=tab]')]
-    .filter(e => e.offsetParent !== null || e.tagName === 'IFRAME').slice(0, 150).map(e => {
+# Lo que habla de documentos o descargas va primero, aunque esté dentro de un menú cerrado.
+JS_ESTRUCTURA = r"""() => { const todos = [...document.querySelectorAll('h1,h2,h3,h4,button,a,select,video,iframe,[role=button],[role=tab]')];
+    const clave = e => /documentaci|descarg/i.test((e.textContent || '') + (e.title || ''));
+    return [...todos.filter(clave).slice(0, 60), ...todos.filter(e => !clave(e) && (e.offsetParent !== null
+        || e.tagName === 'IFRAME')).slice(0, 110)].map(e => {
         const c = s => (s || '').trim().replace(/\s+/g, ' ');
         const u = e.href || e.src || '';
         let r = ''; try { const x = new URL(u); r = x.protocol === 'blob:' ? 'blob:' : x.hostname + x.pathname; } catch (_) {}
         return [e.tagName.toLowerCase(), c(e.id), c(typeof e.className === 'string' ? e.className : '').slice(0, 70),
-                c(e.title || e.getAttribute('aria-label')).slice(0, 60), c(e.innerText).slice(0, 70),
-                r.slice(0, 120), e.disabled ? 'DESACTIVADO' : ''].join(' ; '); })"""
+                c(e.title || e.getAttribute('aria-label')).slice(0, 60), c(e.innerText || e.textContent).slice(0, 70),
+                r.slice(0, 120), e.disabled ? 'DESACTIVADO' : '',
+                e.offsetParent === null ? 'oculto' : ''].join(' ; '); }); }"""
 
 JS_DENTRO_DE_MOODLE = r"""() => typeof M !== 'undefined' && !!(M.cfg && M.cfg.sesskey)
     && !!document.body && !document.body.classList.contains('notloggedin')"""
@@ -930,6 +935,9 @@ class Motor:
                 const m = a.href.match(/[?&]id=(\d+)/);
                 if (t && m && !(t in r)) r[t] = m[1]; });
             return r; }""")
+        for otro, etq in OTROS_NOMBRES.items():
+            if otro in mapa:
+                mapa.setdefault(etq, mapa[otro])
         faltan = [etq for _, etq, *_ in SECCIONES if etq not in mapa]
         if faltan:  # para saber cómo llama este campus a las secciones que la app no encontró
             otras = self._eval(r"""() => [...new Set([...document.querySelectorAll('a[href*="/mod/"]')].map(a => {
@@ -957,13 +965,13 @@ class Motor:
     def _diagnosticar_documentos(self, cid: int):
         """Una vez por materia: mira cómo son «Documentación» y «Temas», que la app aún no sabe leer."""
         cur = self.estado.curso(cid)
-        if cur.get("diagnostico") == 1:
+        if cur.get("diagnostico") == 2:
             return
         enlaces = self._eval(r"""() => { const r = {};
             document.querySelectorAll('a[href*="/mod/"]').forEach(a => {
                 const t = a.textContent.trim().replace(/\s+/g, ' ');
-                if (/documentaci|\btemas?\b|temario/i.test(t)) r[a.href] = t.slice(0, 60); });
-            return Object.entries(r).slice(0, 6); }""") or []
+                if (/documentaci|^temas$|^temario$|^clases$|^recursos audiovisuales$|^programación semanal$/i.test(t)) r[a.href] = t.slice(0, 60); });
+            return Object.entries(r).slice(0, 8); }""") or []
         self._anotar_estructura(f"curso {cid}, página de la materia")
         for href, texto in enlaces:
             self._chk()
@@ -976,7 +984,7 @@ class Motor:
                 raise
             except Exception as e:
                 self._log(f"diagnóstico, curso {cid}, «{texto}»: {str(e).splitlines()[0][:160] if str(e) else type(e).__name__}")
-        cur["diagnostico"] = 1
+        cur["diagnostico"] = 2
         self.estado.guardar()
 
     def _carpeta_curso(self, cur: dict) -> Path:
