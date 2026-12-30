@@ -340,6 +340,13 @@ its = {"clase:" + Q: it_(Q, "pendiente")}
 assert M.unificar_clases(its, dos) == dos and its                 # dos clases a la misma hora: no se tocan
 assert M.sesion_de("sin-fecha 0600 - x") == "" and M.sesion_de("2026-09-10  - x") == ""
 
+# 19 nombre de las carpetas de Documentación
+D = "Documentación + ANA PÉREZ"
+assert M.nombre_carpeta(D + " Grupo/s Ver Nº de subcarpetas 3", ["Documentación", D]) == D
+assert M.nombre_carpeta("Ver", ["Desarrollo Sostenible", D]) == D
+assert M.nombre_carpeta("Recursos Grupo/s Ver Nº de archivos 24", []) == "Recursos"
+assert M.nombre_carpeta("", []) == ""
+
 print("todas las pruebas pasaron")
 shutil.rmtree(T)
 

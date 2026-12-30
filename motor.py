@@ -274,6 +274,19 @@ def unificar_clases(items: dict, encontrados: list[dict]) -> list[dict]:
     return out
 
 
+def nombre_carpeta(enlace: str, titulos: list[str]) -> str:
+    """Nombre de una carpeta: el título de su página que aparece en el enlace. El enlace solo no basta,
+    porque puede decir «Ver» o llevar también el número de archivos y la fecha."""
+    en_enlace = [t for t in titulos if t.casefold() in enlace.casefold()]
+    if en_enlace:
+        return max(en_enlace, key=len)
+    limpio = re.split(r"\s*(?:Grupo/s|Nº de |Última modificación)", enlace)[0].strip()
+    if limpio and limpio.casefold() not in ("ver", "descargar carpeta", "documentación"):
+        return limpio
+    propios = [t for t in titulos if t.casefold() != "documentación"]
+    return next((t for t in propios if t.casefold().startswith("documentación")), propios[0] if propios else limpio)
+
+
 def pieza_documento(cmid: int, carpeta: str, href: str) -> dict | None:
     """Una pieza a partir del enlace de un archivo de una carpeta de Moodle:
     …/pluginfile.php/<contexto>/mod_folder/content/<revisión>/<subcarpetas>/<archivo>"""
@@ -554,6 +567,7 @@ class Motor:
                     try:
                         getattr(self, "_t_" + nombre)(*args)
                     except SesionVencida:
+                        self._log("la sesión del campus venció")
                         self.emitir("sesion", estado="requerida",
                                     mensaje="La sesión del campus venció. Conecta tu cuenta de nuevo.")
                     except Cancelado:
@@ -578,6 +592,10 @@ class Motor:
             return "ATLAS·MÁSTER necesita Microsoft Edge instalado en este PC."
         if "Target" in t and "closed" in t:
             return "Se cerró la ventana del navegador."
+        if isinstance(e, PWTimeout):
+            return "la página de UNIR no cargó a tiempo."
+        if t.strip().endswith("canceled"):
+            return "la descarga se cortó antes de terminar."
         return (type(e).__name__ + ": " + t)[:300]
 
     def _chk(self):
@@ -1239,6 +1257,9 @@ class Motor:
                 if (!r[m[1]] || t.length > r[m[1]].length) r[m[1]] = t; });
             document.querySelectorAll('form[action*="/mod/folder/download_folder.php"]').forEach(f => {
                 const i = f.querySelector('input[name=id]'); if (i && !r[i.value]) r[i.value] = f.innerText.trim().replace(/\s+/g, ' '); });
+            // La página Documentación puede llevar el enlace en un atributo de la tarjeta y no en un <a>.
+            for (const m of document.documentElement.innerHTML.matchAll(/\/mod\/folder\/(?:view|download_folder)\.php\?id=(\d+)/g))
+                if (!(m[1] in r)) r[m[1]] = '';
             return r; }""") or {}
 
     def _listar_documentacion(self, cid: int, url: str) -> list[dict]:
@@ -1247,16 +1268,18 @@ class Motor:
         self._ir(url)
         self.page.wait_for_timeout(3000)
         for k, nombre in self._enlaces_carpetas().items():
-            if len(nombre) > len(carpetas.get(int(k), "")):
+            if int(k) not in carpetas or len(nombre) > len(carpetas[int(k)]):
                 carpetas[int(k)] = nombre
         if not carpetas:
             self._anotar_estructura(f"curso {cid}, Documentación sin carpetas")
         out = {}
         for cmid, nombre in carpetas.items():
-            nombre = nombre or f"Carpeta {cmid}"
             self._chk()
             self._ir(f"{self.campus}/mod/folder/view.php?id={cmid}")
             self.page.wait_for_timeout(1500)
+            titulos = self._eval("""() => location.pathname.includes('/mod/folder/view.php') ?
+                [...document.querySelectorAll('h1,h2,h3')].map(h => h.innerText.trim().replace(/\\s+/g, ' ')).filter(Boolean) : []""") or []
+            nombre = nombre_carpeta(nombre, titulos) or f"Carpeta {cmid}"
             # Una carpeta puede mostrarse dentro de la portada: ahí solo cuentan sus propios archivos.
             hrefs = self._eval(r"""(id) => { const propia = location.pathname.includes('/mod/folder/view.php');
                 const caja = propia ? document : document.querySelector('#module-' + id);
@@ -1358,9 +1381,27 @@ class Motor:
             iguales = iguales + 1 if ahora_ve and ahora_ve == antes else 0
             antes = ahora_ve
             # Sin ninguna grabación puede ser que falte cargar: se da más tiempo antes de creerlo.
-            if iguales >= 3 and (any(s["descargas"] for s in ahora_ve) or time.time() - t0 > 20):
+            listas = sum(s["descargas"] for s in ahora_ve)
+            if iguales >= (3 if ahora_ve and listas == len(ahora_ve) else 8) and (listas or time.time() - t0 > 20):
                 return
             self.page.wait_for_timeout(1500)
+
+    def _dos_veces(self, intento, url: str, selector: str, preparar=None):
+        """Repite una vez, con la página recién abierta, una descarga que se cortó o cuya página falló."""
+        try:
+            return intento()
+        except (SesionVencida, Cancelado):
+            raise
+        except Exception as e:
+            if self._cancel.is_set():
+                raise
+            self._log(f"se repite tras: {type(e).__name__}: {str(e).splitlines()[0][:160] if str(e) else ''}")
+        self._abrir_lista(url, selector)
+        if preparar:
+            preparar()
+        else:
+            self.page.wait_for_timeout(1500)
+        return intento()
 
     def _abrir_lista(self, url: str, selector: str):
         """Abre una sección y espera su lista. A veces no carga a la primera: se intenta dos veces."""
@@ -1370,6 +1411,7 @@ class Motor:
                 self.page.wait_for_selector(selector, timeout=45_000)
                 return
             except PWTimeout:
+                self._anotar_estructura(f"la lista no cargó (intento {intento})")
                 if intento == 2:
                     raise
                 self._log("la lista no cargó; se abre otra vez")
@@ -1666,17 +1708,20 @@ class Motor:
             item = items[key]
             self._empezar(item)
             try:
-                original = item.get("original") or item["titulo"]
-                posiciones = [n for n, t in enumerate(self._titulos_videos()) if t == original]
-                oc = item.get("ocurrencia") or 0
-                if oc >= len(posiciones):
-                    raise RuntimeError("el video ya no aparece en la lista")
-                self.page.locator(sel).nth(posiciones[oc]).click()
-                self.page.wait_for_timeout(3000)
-                boton = self.page.locator("button", has_text="Descargar video").first
-                tmp = self._clic_descarga(boton.click, DESCARGA_INICIO, ".mp4", self._progreso(item["titulo"]))
-                if not tmp:
-                    tmp = self._descargar_panopto(item)
+                def intento():
+                    original = item.get("original") or item["titulo"]
+                    posiciones = [n for n, t in enumerate(self._titulos_videos()) if t == original]
+                    oc = item.get("ocurrencia") or 0
+                    if oc >= len(posiciones):
+                        raise RuntimeError("el video ya no aparece en la lista")
+                    self.page.locator(sel).nth(posiciones[oc]).click()
+                    self.page.wait_for_timeout(3000)
+                    boton = self.page.locator("button", has_text="Descargar video").first
+                    tmp = self._clic_descarga(boton.click, DESCARGA_INICIO, ".mp4", self._progreso(item["titulo"]))
+                    if not tmp:
+                        tmp = self._descargar_panopto(item)
+                    return tmp
+                tmp = self._dos_veces(intento, url, sel)
                 self._guardar(cid, key, tmp, carpeta)
             except (SesionVencida, Cancelado):
                 raise
@@ -1707,23 +1752,26 @@ class Motor:
             item = items[key]
             self._empezar(item)
             try:
-                bases = [base_clase(s["textos"]) for s in self._sesiones_en_pagina()]
-                n = bases.index(item["base"]) if item["base"] in bases else -1
-                if n < 0:  # misma fecha y hora con otro nombre, si no hay duda de cuál es
-                    mismas = [i for i, b in enumerate(bases) if sesion_de(b) and sesion_de(b) == sesion_de(item["base"])]
-                    if len(mismas) != 1:
-                        raise RuntimeError("la sesión ya no aparece en la lista")
-                    n = mismas[0]
-                caja = self.page.locator(".session-box").nth(n)
-                caja.locator("button.dropdown-toggle", has_text="Descargas").first.click()
-                opcion = caja.locator("button.dropdown-item", has_text="Descargar grabación").first
-                try:
-                    tmp = self._clic_descarga(opcion.click, DESCARGA_INICIO, ".mp4", self._progreso(item["titulo"]))
-                finally:
+                def intento():
+                    bases = [base_clase(s["textos"]) for s in self._sesiones_en_pagina()]
+                    n = bases.index(item["base"]) if item["base"] in bases else -1
+                    if n < 0:  # misma fecha y hora con otro nombre, si no hay duda de cuál es
+                        mismas = [i for i, b in enumerate(bases) if sesion_de(b) and sesion_de(b) == sesion_de(item["base"])]
+                        if len(mismas) != 1:
+                            raise RuntimeError("la sesión ya no aparece en la lista")
+                        n = mismas[0]
+                    caja = self.page.locator(".session-box").nth(n)
+                    caja.locator("button.dropdown-toggle", has_text="Descargas").first.click()
+                    opcion = caja.locator("button.dropdown-item", has_text="Descargar grabación").first
                     try:
-                        self.page.keyboard.press("Escape")
-                    except Exception:
-                        pass
+                        tmp = self._clic_descarga(opcion.click, DESCARGA_INICIO, ".mp4", self._progreso(item["titulo"]))
+                    finally:
+                        try:
+                            self.page.keyboard.press("Escape")
+                        except Exception:
+                            pass
+                    return tmp
+                tmp = self._dos_veces(intento, url, ".session-box", self._esperar_clases)
                 self._guardar(cid, key, tmp, carpeta)
             except (SesionVencida, Cancelado):
                 raise

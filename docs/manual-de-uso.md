@@ -84,7 +84,7 @@ Al hacer clic en una materia ves su contenido como un casete de dos lados. El la
 | SIN GRABACIÓN | UNIR todavía no publicó la grabación de esa clase |
 | FALLÓ 2× | La descarga falló esas veces. La app la reintenta sola hasta 5 veces |
 
-Las piezas pendientes y actualizadas traen una casilla, marcada desde el principio. Grabar selección descarga las marcadas, Revisar esta materia busca novedades solo en ella, Abrir carpeta abre su carpeta en el Explorador y Volver regresa a la lista. Las clases aparecen en orden de fecha, de la primera sesión a la última.
+Las piezas pendientes y actualizadas traen una casilla, marcada desde el principio. Grabar, junto a cada pieza, descarga solo esa. Grabar selección descarga las marcadas, Revisar esta materia busca novedades solo en ella, Abrir carpeta abre su carpeta en el Explorador y Volver regresa a la lista. Las clases aparecen en orden de fecha, de la primera sesión a la última.
 
 Una clase SIN GRABACIÓN se vuelve a consultar en cada revisión de su materia: al abrir la app y cada 6 horas si la materia está en curso, o cuando haces clic en Revisar esta materia. Cuando UNIR publica la grabación, pasa a PENDIENTE y aparece en la ventana Cinta nueva. Una descarga que falla queda marcada FALLÓ 1×, FALLÓ 2×, y así. La revisión automática, al abrir la app y cada 6 horas, la reintenta sola sin preguntarte, hasta 5 intentos. Después deja de insistir y la puedes grabar a mano con Grabar selección. Cuando se descarga bien, la marca desaparece.
 

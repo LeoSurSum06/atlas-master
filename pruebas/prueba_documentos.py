@@ -13,7 +13,9 @@ from playwright.sync_api import sync_playwright
 
 PF = "/pluginfile.php/55/mod_folder/content/3/"
 PAGINAS = {
-    "/mod/folder/view.php?id=13": "Sin archivos a la vista",
+    "/mod/folder/view.php?id=13": "<h1>Materia</h1><h2>Documentación + LUIS GIL</h2>Sin archivos a la vista",
+    "/av": """<button class=video-playlist-item-container><h3 class=video-title>V1</h3></button><button onclick="
+        location = '/corta.mp4'">Descargar video</button>""",
     "/clases": """<div id=l></div><script>
         const caja = (t, d) => `<div class=session-box><p>10 sep. 2026</p><p>06:00</p><p>${t}</p>${d ? '<button class=dropdown-toggle>Descargas</button>' : ''}</div>`;
         setTimeout(() => l.innerHTML = caja('CODIGO', false), 300);
@@ -22,11 +24,12 @@ PAGINAS = {
                         '<li id="module-12"><a href="/mod/folder/view.php?id=12">Lecturas</a>'
                         '<a href="/pluginfile.php/66/mod_folder/content/0/nota.txt?forcedownload=1">nota.txt</a></li>'
                         '<li id="module-99"><a href="/pluginfile.php/77/mod_folder/content/0/ajeno.txt">ajeno</a></li>',
-    "/course/format/proexperience/folders.php": '<a href="/mod/folder/download_folder.php?id=13">Documentación Luis Gil</a>'
+    "/course/format/proexperience/folders.php": '<div data-url="/mod/folder/view.php?id=13"><h3>Recursos</h3>Grupo/s</div>'
         '<a href="/mod/folder/view.php?id=11">Documentación Ana Pérez<span class="accesshide"> Carpeta</span></a>',
     "/mod/folder/view.php?id=11": f'<a href="{PF}Gu%C3%ADa%201.pdf?forcedownload=1">a</a><a href="{PF}Gu%C3%ADa%201.docx?forcedownload=1">b</a>'
                                   f'<a href="{PF}Bloque%201/Lectura.pdf?forcedownload=1">c</a>',
 }
+cortes = 0
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_HEAD(self): self.do_GET()
@@ -34,6 +37,12 @@ class H(BaseHTTPRequestHandler):
         ruta = urlsplit(self.path).path
         if self.path == "/mod/folder/view.php?id=12":  # carpeta mostrada dentro de la portada
             self.send_response(302); self.send_header("Location", "/course/view.php?id=1#module-12"); self.end_headers(); return
+        if ruta == "/corta.mp4":  # la primera vez se corta a mitad; la segunda llega entera
+            global cortes
+            cortes += 1
+            self.send_response(200); self.send_header("Content-Type", "video/mp4")
+            self.send_header("Content-Disposition", "attachment; filename=v.mp4"); self.send_header("Content-Length", "50000"); self.end_headers()
+            self.wfile.write(b"0" * (1000 if cortes == 1 else 50000)); self.wfile.flush(); self.close_connection = True; return
         if "download_folder" in ruta:
             cuerpo = b"PK zip"
             self.send_response(200); self.send_header("Content-Type", "application/zip")
@@ -75,13 +84,17 @@ with sync_playwright() as pw:
     assert hay == {"Documentación Ana Pérez/Guía 1 (pdf).pdf": "contenido de Guía 1.pdf",
                    "Documentación Ana Pérez/Guía 1 (docx).docx": "contenido de Guía 1.docx",
                    "Documentación Ana Pérez/Bloque 1/Lectura.pdf": "contenido de Lectura.pdf",
-                   "Documentación Luis Gil/Documentación Luis Gil.zip": "PK zip",
+                   "Documentación + LUIS GIL/Documentación + LUIS GIL.zip": "PK zip",
                    "Lecturas/nota.txt": "contenido de nota.txt"}, hay
     assert all(it["estado"] == "descargado" for it in items.values())
     m._escanear_curso(1, "2026-01-02T00:00:00")  # una segunda revisión no vuelve a ofrecer nada
     assert len(items) == 5 and all(it["estado"] == "descargado" for it in items.values()), items
     c = m._listar_clases(1, m.campus + "/clases")  # la lista tarda en mostrar los nombres definitivos
     assert [(x["base"], x["disponible"]) for x in c] == [("2026-09-10 0600 - Semana 1", True)], c
+    cur["items"]["av:V1"] = {"seccion": "audiovisuales", "titulo": "V1", "base": "V1", "estado": "pendiente"}
+    m._cont = {"i": 0, "n": 1, "ok": 0, "fallas": []}
+    m._bajar_audiovisuales(1, m.campus + "/av", raiz.parent / "3 Recursos audiovisuales", ["av:V1"])
+    assert cortes == 2 and (raiz.parent / "3 Recursos audiovisuales" / "V1.mp4").stat().st_size == 50000, (cortes, m._cont)
     m._cerrar_ctx(guardar=False)
 srv.shutdown()
 print("documentación: bien")

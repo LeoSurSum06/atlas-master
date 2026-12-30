@@ -328,6 +328,10 @@ function pintarDetalle() {
         it.estado === "descargado" || it.estado === "actualizado"
           ? el("button", { class: "ver", text: esVideo ? "▶ VER" : "ABRIR", "aria-label": `Abrir ${it.titulo}`,
               onclick: () => esVideo ? abrirLista(d.id, s.clave, it.key) : verPieza(d.id, it.key) })
+          : marcable ? el("button", { class: "ver", text: "● GRABAR", "aria-label": `Grabar solo ${it.titulo}`,
+              title: "Graba solo esta pieza. Si la app está trabajando, espera su turno.",
+              onclick: (e) => { e.currentTarget.textContent = "EN COLA"; e.currentTarget.disabled = true;
+                grabar(new Set([d.id + "|" + it.key])); } })
           : el("span")));
     });
     caja.append(ol);
