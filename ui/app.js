@@ -31,7 +31,7 @@ const TAGS = { descargado: "EN ARCHIVO", pendiente: "PENDIENTE", actualizado: "A
 const S = {
   perfil: null, cursos: [], filtro: "en_curso", curso: null, detalle: null,
   ocupado: false, sesion: "?", novedades: [], selDetalle: new Set(), selModal: new Set(),
-  borrar: null, selCursos: new Set(), visor: null,
+  borrar: null, selCursos: new Set(), visor: null, enInicio: true,
 };
 
 const api = () => window.pywebview.api;
@@ -68,6 +68,7 @@ function ocupado(v) {
     const n = $(b); if (n) n.disabled = v;
   }
   $("#bGrabarMaterias").disabled = v || !S.selCursos.size;
+  if (!v) pedirSalida(false);
   if (!v) { aguja(0); $("#pletinaLinea").textContent = "EN ESPERA"; $("#pletinaDetalle").textContent = ""; actualizarSel(); }
 }
 function aguja(mbps) {
@@ -118,14 +119,44 @@ async function crearPerfil(e) {
   $("#fNombre").value = ""; carpetaElegida = null; $("#fCarpeta").textContent = "Sin elegir";
   abrirPerfil(r.perfil.id);
 }
+/* Vuelve a la pantalla de cintas. Si la app está trabajando pide un segundo clic, porque salir detiene el trabajo. */
+let esperaSalida = null;
+function pedirSalida(v) {
+  clearTimeout(esperaSalida);
+  esperaSalida = v ? setTimeout(() => pedirSalida(false), 5000) : null;
+  $("#bInicioTexto").textContent = v ? "¿Detener y salir?" : "Regresar a inicio";
+}
+async function regresarInicio() {
+  if (S.ocupado && !esperaSalida) { pedirSalida(true); return; }
+  pedirSalida(false);
+  S.enInicio = true;  // desde aquí se ignoran los avisos del motor que se está cerrando
+  $("#bInicio").disabled = true;
+  $("#ajustes").hidden = true;
+  $("#bAjustes").setAttribute("aria-expanded", "false");
+  vfd("VOLVIENDO AL INICIO…");
+  try {
+    const datos = await api().salir_perfil();
+    S.perfil = null; S.cursos = []; S.curso = null; S.detalle = null; S.sesion = "?"; S.filtro = "en_curso";
+    S.selCursos.clear(); S.selDetalle.clear();
+    ocupado(false);
+    contador(0);
+    mostrarPerfiles(datos);
+  } catch (e) {
+    S.enInicio = false;
+    alerta("No se pudo volver al inicio. Inténtalo otra vez.");
+  } finally {
+    $("#bInicio").disabled = false;
+  }
+}
 async function abrirPerfil(id) {
+  S.enInicio = false;
   // Se limpia antes de llamar: los avisos del motor pueden llegar antes de que vuelva la respuesta.
   $("#panelSesion").hidden = true;
   $("#alerta").hidden = true;
   $("#usuario").textContent = "";
   contador(0);
   const r = await api().abrir_perfil(id);
-  if (!r.ok) { alerta(r.error); return; }
+  if (!r.ok) { S.enInicio = true; alerta(r.error); return; }
   S.perfil = r.perfil; S.cursos = r.cursos || []; S.curso = null;
   $("#nombrePerfil").textContent = r.perfil.nombre;
   if (r.usuario && !$("#usuario").textContent) $("#usuario").textContent = r.usuario;
@@ -535,7 +566,10 @@ const recibir = {
     refrescarDetalle();
   },
 };
-window.atlas = { recibir: (e) => { const f = recibir[e && e.tipo]; if (f) f(e); } };
+window.atlas = { recibir: (e) => {
+  const f = recibir[e && e.tipo];
+  if (f && (!S.enInicio || e.tipo === "actualizacion")) f(e);
+} };
 
 /* ---------- arranque ---------- */
 function conectarBotones() {
@@ -577,10 +611,8 @@ function conectarBotones() {
   });
   $("#aVer").addEventListener("change", (e) => api().ver_navegador(e.target.checked));
   $("#bDesconectar").addEventListener("click", () => api().desconectar());
-  $("#bOtraCinta").addEventListener("click", async () => {
-    $("#ajustes").hidden = true;
-    mostrarPerfiles(await api().salir_perfil());
-  });
+  $("#bOtraCinta").addEventListener("click", regresarInicio);
+  $("#bInicio").addEventListener("click", regresarInicio);
   for (const b of $$("[data-manual]")) b.addEventListener("click", abrirManual);
   $("#bCerrarManual").addEventListener("click", () => { $("#vManual").hidden = true; });
   $("#bActualizar").addEventListener("click", actualizar);
