@@ -43,6 +43,12 @@ class H(BaseHTTPRequestHandler):
             self.send_response(200); self.send_header("Content-Type", "video/mp4")
             self.send_header("Content-Disposition", "attachment; filename=v.mp4"); self.send_header("Content-Length", "50000"); self.end_headers()
             self.wfile.write(b"0" * (1000 if cortes == 1 else 50000)); self.wfile.flush(); self.close_connection = True; return
+        if ruta == "/partes.mp4":
+            a, b = map(int, self.headers["Range"][6:].split("-"))
+            cuerpo = {206: video[a:b + 1], 200: video, 403: b"no"}[estado_http]
+            self.send_response(estado_http); self.send_header("Content-Type", "text/html" if estado_http == 403 else "video/mp4")
+            if estado_http == 206: self.send_header("Content-Range", f"bytes {a}-{a + len(cuerpo) - 1}/{len(video)}")
+            self.send_header("Content-Length", str(len(cuerpo))); self.end_headers(); self.wfile.write(cuerpo); return
         if ruta == "/tarda.txt":
             time.sleep(5)
             self.send_response(200); self.send_header("Content-Type", "video/mp4"); self.send_header("Content-Length", "2")
@@ -125,6 +131,31 @@ with sync_playwright() as pw:
         except RuntimeError as e:
             assert not entrega and "a tiempo" in str(e), e
         assert len(m._ctx.pages) == abiertas, (ruta, [p.url for p in m._ctx.pages])
+    # la pestaña llega al archivo y queda en blanco: se pide por partes con la misma sesión
+    M.PESTANA_EN_BLANCO, M.TROZO = 2, 20000
+    video, estado_http, real = bytes(range(256)) * 200, 206, M.Motor._bajar_por_partes
+    M.Motor._bajar_por_partes = lambda s, url, *a: real(s, m.campus + "/partes.mp4", *a)
+    m._ctx.route("https://unir.cloud.panopto.eu/Panopto/Podcast/Download/**", lambda r: r.fulfill(content_type="text/html", body=""))
+    m._ctx.route("https://unir.cloud.panopto.eu/v2", lambda r: r.fulfill(content_type="text/html", body="""<script>
+        setTimeout(() => document.body.innerHTML = `<button onclick="window.open('/Panopto/Podcast/Download/a.mp4')">Descargar</button>`, 3000)</script>"""))
+    avance = []
+    m._progreso = lambda t: lambda total, vel: avance.append(total)
+    for estado_http in (206, 200, 403):
+        m._ir(m.campus + "/vacia")
+        m.page.set_content("<iframe src='https://unir.cloud.panopto.eu/v2'></iframe>")
+        m.page.wait_for_timeout(1000)
+        try:
+            tmp = m._descargar_panopto({"titulo": "V"})  # el botón aún no está: lo espera
+            assert estado_http != 403 and tmp.read_bytes() == video, estado_http
+        except RuntimeError as e:
+            assert estado_http == 403 and "a tiempo" in str(e), e
+        assert len(m._ctx.pages) == abiertas
+    assert avance[:2] == [1024, 21024] and avance[-1] == len(video), avance
+    assert len(list(m.dir_tmp.glob("dl_*.mp4"))) >= 2 and all(f.stat().st_size for f in m.dir_tmp.glob("dl_*.mp4"))
+    # los videos agotados recuperan sus intentos una sola vez
+    v = cur["items"]["av:V1"]; m.estado.datos.pop("revision_fallos", None)
+    v["fallos"] = 5; m._renovar_fallos(); assert v["fallos"] == 1
+    v["fallos"] = 5; m._renovar_fallos(); assert v["fallos"] == 5
     # una lista que se queda en blanco se vuelve a abrir pronto
     veces = []
     m._ctx.route("**/blanca", lambda r: (veces.append(1), r.fulfill(content_type="text/html",

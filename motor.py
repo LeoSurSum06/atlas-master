@@ -45,6 +45,9 @@ VIDEO_MAX_MEMORIA = 400 * 1_048_576
 VIGILANTE_DETENER = 20    # segundos que se espera a Detener antes de cerrar Edge a la fuerza
 DESCARGA_INICIO = 90       # segundos que se espera a que empiece un video; lo normal son 2 o 3
 DESCARGA_CON_PESTANA = 120  # segundos si el reproductor ya abrió la pestaña de la descarga
+PESTANA_EN_BLANCO = 20     # segundos que se da a la pestaña que ya llegó al archivo antes de pedirlo directamente
+TROZO = 16 * 1_048_576     # tamaño de cada parte cuando el video se pide directamente
+REVISION_FALLOS = 2        # al subirlo, los videos que agotaron sus intentos vuelven a probarse solos
 DESCARGA_SIN_AVANCE = 180  # segundos sin recibir datos antes de dar una descarga por perdida
 REINTENTOS_MAX = 5         # intentos fallidos tras los que la revisión automática deja de reintentar
 AUSENCIAS_MAX = 3          # revisiones seguidas sin ver una pieza pendiente antes de quitarla
@@ -489,6 +492,7 @@ class Motor:
         self.perfil = perfil
         self.estado = estado
         self.emitir = emitir
+        self._renovar_fallos()
         self.dir_nav = estado.dir / "navegador"
         self.dir_tmp = estado.dir / "temporal"
         self._q: queue.Queue = queue.Queue()
@@ -1394,6 +1398,45 @@ class Motor:
                 return
             self.page.wait_for_timeout(1500)
 
+    def _bajar_por_partes(self, url: str, ext: str, progreso=None) -> Path | None:
+        """Pide el archivo directamente con la sesión de la ventana, por partes para no llenar la memoria."""
+        destino = self.dir_tmp / f"dl_{uuid.uuid4().hex}{ext}"
+        hecho, total, t0 = 0, 1, time.time()
+        try:
+            with open(destino, "wb") as f:
+                while hecho < total:
+                    self._chk()
+                    fin = hecho + (1024 if not hecho else TROZO) - 1
+                    r = self._ctx.request.get(url, headers={"Range": f"bytes={hecho}-{fin}"}, timeout=120_000)
+                    try:
+                        tipo = r.headers.get("content-type", "")
+                        if not hecho:
+                            self._log(f"petición directa: {r.status} {tipo[:40]} {r.headers.get('content-range', '')[:60]} "
+                                      f"({r.headers.get('content-length', '?')} bytes) en {ruta_segura(r.url)}")
+                        if not r.ok or not any(x in tipo for x in ("video", "octet-stream")):
+                            if hecho:
+                                raise RuntimeError(f"el reproductor cortó la descarga (respuesta {r.status})")
+                            return None
+                        cuerpo = r.body()
+                        rango = re.fullmatch(r"bytes (\d+)-\d+/(\d+)", r.headers.get("content-range", ""))
+                        if r.status == 206 and rango and int(rango[1]) == hecho and cuerpo:
+                            total = int(rango[2])
+                        elif r.status == 200 and not hecho and cuerpo:  # no admite partes: llegó entero
+                            total = len(cuerpo)
+                        else:
+                            raise RuntimeError("el reproductor entregó el video incompleto")
+                    finally:
+                        r.dispose()
+                    f.write(cuerpo)
+                    hecho += len(cuerpo)
+                    if progreso:
+                        progreso(hecho, hecho / max(time.time() - t0, 0.1))
+            self._log(f"descarga directa lista ({hecho} bytes)")
+            return destino
+        finally:
+            if hecho < total:
+                destino.unlink(missing_ok=True)
+
     def _dos_veces(self, intento, url: str, selector: str, preparar=None):
         """Repite una vez, con la página recién abierta, una descarga que se cortó o cuya página falló."""
         try:
@@ -1503,6 +1546,9 @@ class Motor:
 
         def on_resp(x):
             try:
+                if "/Podcast/" in x.url:
+                    self._log(f"el reproductor respondió {x.status} {x.headers.get('content-type', '')[:40]} "
+                              f"({x.headers.get('content-length', '?')} bytes) en {ruta_segura(x.url)}")
                 if len(red) < 40 and x.request.resource_type not in ("image", "font", "stylesheet"):
                     red.append(f"{x.status} {x.request.method} {ruta_segura(x.url)} {x.headers.get('content-type', '')[:40]}")
             except Exception:
@@ -1525,12 +1571,17 @@ class Motor:
         try:
             self._log("clic para descargar")
             accion()
-            inicio = time.time()
+            inicio, t_archivo = time.time(), 0.0
             while not descargas and time.time() - inicio < (max(espera, con_pestana) if nuevas else espera):
                 self._chk()
                 if sin_red and not pedidas and not nuevas and time.time() - inicio > sin_red:
                     self._log("el botón no hizo nada")
                     break
+                if con_pestana and any("/Podcast/Download/" in p.url for p in nuevas):
+                    t_archivo = t_archivo or time.time()
+                    if time.time() - t_archivo > PESTANA_EN_BLANCO:
+                        self._log("la pestaña llegó al archivo pero no empieza la descarga")
+                        break
                 page.wait_for_timeout(400)
         finally:
             page.remove_listener("download", on_dl)
@@ -1569,6 +1620,11 @@ class Motor:
                     url = p.url or ""
                     if not url.startswith("https://"):
                         continue
+                    if con_pestana:
+                        destino = self._bajar_por_partes(url, ext_defecto, progreso)
+                        if destino:
+                            break
+                        continue
                     cab = ctx.request.fetch(url, method="HEAD", timeout=30_000)
                     tipo = cab.headers.get("content-type", "")
                     if not cab.ok or not any(x in tipo for x in ("pdf", "video", "octet-stream")):
@@ -1594,6 +1650,17 @@ class Motor:
             if nuevas:
                 self._log("pestañas auxiliares cerradas")
         return destino
+
+    def _renovar_fallos(self):
+        """Una versión que corrige la descarga de videos les devuelve sus intentos automáticos."""
+        datos = self.estado.datos
+        if datos.get("revision_fallos") == REVISION_FALLOS:
+            return
+        for cur in datos.get("cursos", {}).values():
+            for it in cur.get("items", {}).values():
+                if it.get("seccion") == "audiovisuales" and it.get("fallos"):
+                    it["fallos"] = 1
+        self.estado.fijar("revision_fallos", REVISION_FALLOS)
 
     def _progreso(self, titulo: str):
         def cb(total, vel):
@@ -1779,16 +1846,23 @@ class Motor:
 
     def _descargar_panopto(self, item: dict) -> Path | None:
         """El reproductor de Panopto, dentro de la página, trae su propio botón Descargar."""
-        for marco in self.page.frames:
-            if not self._es_panopto(marco):
-                continue
-            boton = marco.locator("button, a, [role=button]").filter(has_text=re.compile(r"^\s*Descargar"))
-            if not boton.count():
-                boton = marco.locator("[title^='Descargar'], [aria-label^='Descargar']")
-            if boton.count():
-                self._log("se prueba el botón Descargar del reproductor")
-                return self._clic_descarga(lambda: boton.first.click(timeout=15_000), 45, ".mp4",
-                                           self._progreso(item["titulo"]), con_pestana=DESCARGA_CON_PESTANA)
+        fin = time.time() + 45  # el reproductor puede tardar en pintar sus botones
+        while True:
+            self._chk()
+            marcos = [m for m in self.page.frames if self._es_panopto(m)]
+            for marco in marcos:
+                boton = marco.locator("button, a, [role=button]").filter(has_text=re.compile(r"^\s*Descargar"))
+                if not boton.count():
+                    boton = marco.locator("[title^='Descargar'], [aria-label^='Descargar']")
+                if boton.count():
+                    self._log("se prueba el botón Descargar del reproductor")
+                    return self._clic_descarga(lambda: boton.first.click(timeout=15_000), 45, ".mp4",
+                                               self._progreso(item["titulo"]), con_pestana=DESCARGA_CON_PESTANA)
+            if not marcos:
+                break
+            if time.time() > fin:
+                raise RuntimeError("el reproductor no mostró su botón Descargar")
+            self.page.wait_for_timeout(1000)
         return None
 
     def _bajar_clases(self, cid, url, carpeta, keys):
