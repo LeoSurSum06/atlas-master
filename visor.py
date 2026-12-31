@@ -145,5 +145,5 @@ def resolver_archivo(raiz: Path, cur: dict, item: dict, carpeta_seccion: str, ca
             return p
     base = item.get("base")
     if base:
-        return buscar_existente(carpeta_de(raiz, cur) / carpeta_seccion, base)
+        return buscar_existente(carpeta_de(raiz, cur) / carpeta_seccion / (item.get("sub") or ""), base)
     return None

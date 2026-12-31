@@ -2,7 +2,7 @@
 
 # ATLAS·MÁSTER
 
-Aplicación de escritorio para Windows que descarga y ordena el material de las materias del campus de UNIR (campusonline.unir.net): Programación semanal, Temario, Recursos audiovisuales y grabaciones de Clases. Cada vez que se abre revisa las materias en curso, muestra lo nuevo y descarga lo que el estudiante elija.
+Aplicación de escritorio para Windows que descarga y ordena el material de las materias del campus de UNIR (campusonline.unir.net o campusvirtual.educacion.unir.net): Programación semanal, Temario, Recursos audiovisuales y grabaciones de Clases. Cada vez que se abre revisa las materias en curso, muestra lo nuevo y descarga lo que el estudiante elija.
 
 ## Descargar
 

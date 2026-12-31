@@ -2,18 +2,19 @@
 
 ## Qué es ATLAS·MÁSTER
 
-ATLAS·MÁSTER descarga el material de tus materias del campus de UNIR (campusonline.unir.net) y lo guarda ordenado en tu computador. Cada vez que la abres revisa las materias en curso, te muestra lo nuevo y descarga solo lo que tú elijas.
+ATLAS·MÁSTER descarga el material de tus materias del campus de UNIR (campusonline.unir.net o campusvirtual.educacion.unir.net) y lo guarda ordenado en tu computador. Cada vez que la abres revisa las materias en curso, te muestra lo nuevo y descarga solo lo que tú elijas.
 
-De cada materia baja cuatro secciones:
+De cada materia baja cinco secciones:
 
 | Sección | Qué descarga | Ejemplo de nombre |
 | --- | --- | --- |
 | Programación semanal | El PDF completo de la programación | Programación semanal.pdf |
-| Temario | Un PDF por tema | Tema 02 - El texto como dato.pdf |
+| Temario (o Temas) | Un PDF por tema | Tema 02 - El texto como dato.pdf |
+| Documentación | Los archivos de las carpetas de la materia, por ejemplo la Documentación de cada docente | Documentación Ana Pérez\Guía de la actividad 1.docx |
 | Recursos audiovisuales | Cada video de la lista | 01.01. Aplicaciones del procesamiento de lenguaje natural.mp4 |
 | Clases | La grabación de cada sesión | 2026-04-07 1200 - Alfredo Madrid - Tema 3.mp4 |
 
-Sirve para cualquier titulación de campusonline.unir.net cuyas materias tengan estas secciones en su menú. Para instalarla, mira el Manual de instalación.
+Sirve para cualquier titulación de esos campus cuyas materias tengan estas secciones en su menú. Para instalarla, mira el Manual de instalación.
 
 ## Primer uso: crear tu cinta y conectar la cuenta
 
@@ -33,14 +34,17 @@ La app no ve ni guarda tu contraseña. Guarda la sesión en este PC, cifrada con
 
 Arriba está el visor ámbar. Muestra lo que hace la app en ese momento, por ejemplo CONECTANDO, REVISANDO 2/9 o GRABANDO 3/12. El contador NUEVO dice cuántas piezas nuevas encontró. A la derecha aparecen tu cinta y tu nombre en el campus.
 
-A la izquierda está el selector, con tres teclas: En curso, Por cursar y Cursadas. UNIR clasifica cada materia según sus fechas en el campus, y el número de cada tecla dice cuántas materias hay en ese grupo. Debajo están las funciones Revisar en curso, Abrir carpeta, Ajustes y Manual.
+A la izquierda, la primera tecla es Regresar a inicio: vuelve a la pantalla Elige tu cinta para escoger otra o crear una nueva. Si la app está revisando o grabando pregunta ¿Detener y salir? y pide un segundo clic, porque al salir se detiene ese trabajo. No borra nada.
 
-En el centro, cada materia es una etiqueta de casete con su número, nombre y fechas, y la cantidad de piezas que ya tienes en archivo. El aviso rojo N POR GRABAR indica cuántas faltan. A la derecha de cada etiqueta hay cuatro medidores:
+Debajo está el selector, con tres teclas: En curso, Por cursar y Cursadas. UNIR clasifica cada materia según sus fechas en el campus, y el número de cada tecla dice cuántas materias hay en ese grupo. Debajo están las funciones Revisar en curso, Abrir carpeta, Ajustes y Manual.
+
+En el centro, cada materia es una etiqueta de casete con su número, nombre y fechas, y la cantidad de piezas que ya tienes en archivo. El aviso rojo N POR GRABAR indica cuántas faltan. A la derecha de cada etiqueta hay cinco medidores:
 
 | Medidor | Sección |
 | --- | --- |
 | PS | Programación semanal |
-| TE | Temario |
+| TE | Temario (o Temas) |
+| DO | Documentación |
 | AV | Recursos audiovisuales |
 | CL | Clases |
 
@@ -70,7 +74,7 @@ Si borras de tu carpeta un archivo ya descargado, la siguiente revisión lo vuel
 
 ## Dentro de una materia
 
-Al hacer clic en una materia ves su contenido como un casete de dos lados. El lado A tiene la Programación semanal y el Temario. El lado B tiene los Recursos audiovisuales y las Clases. Cada pieza muestra su número, su título y uno de estos estados:
+Al hacer clic en una materia ves su contenido como un casete de dos lados. El lado A tiene la Programación semanal, el Temario y la Documentación. El lado B tiene los Recursos audiovisuales y las Clases. Cada pieza muestra su número, su título y uno de estos estados:
 
 | Estado | Qué significa |
 | --- | --- |
@@ -80,7 +84,7 @@ Al hacer clic en una materia ves su contenido como un casete de dos lados. El la
 | SIN GRABACIÓN | UNIR todavía no publicó la grabación de esa clase |
 | FALLÓ 2× | La descarga falló esas veces. La app la reintenta sola hasta 5 veces |
 
-Las piezas pendientes y actualizadas traen una casilla, marcada desde el principio. Grabar selección descarga las marcadas, Revisar esta materia busca novedades solo en ella, Abrir carpeta abre su carpeta en el Explorador y Volver regresa a la lista. Las clases aparecen en orden de fecha, de la primera sesión a la última.
+Las piezas pendientes y actualizadas traen una casilla, marcada desde el principio. Grabar, junto a cada pieza, descarga solo esa. Grabar selección descarga las marcadas, Revisar esta materia busca novedades solo en ella, Abrir carpeta abre su carpeta en el Explorador y Volver regresa a la lista. Las clases aparecen en orden de fecha, de la primera sesión a la última.
 
 Una clase SIN GRABACIÓN se vuelve a consultar en cada revisión de su materia: al abrir la app y cada 6 horas si la materia está en curso, o cuando haces clic en Revisar esta materia. Cuando UNIR publica la grabación, pasa a PENDIENTE y aparece en la ventana Cinta nueva. Una descarga que falla queda marcada FALLÓ 1×, FALLÓ 2×, y así. La revisión automática, al abrir la app y cada 6 horas, la reintenta sola sin preguntarte, hasta 5 intentos. Después deja de insistir y la puedes grabar a mano con Grabar selección. Cuando se descarga bien, la marca desaparece.
 
@@ -101,7 +105,7 @@ La tecla Ajustes abre un panel con estas opciones:
 - Cambiar carpeta: lo nuevo se guarda en la carpeta nueva. Lo que ya descargaste se queda en la anterior y la app lo vuelve a ofrecer como pendiente. Para conservar el avance, mueve primero las carpetas de tus materias a la nueva ubicación. No se puede cambiar mientras la app graba.
 - Mostrar Edge mientras trabaja: deja ver la ventana del navegador mientras revisa y descarga. Sirve cuando algo falla.
 - Cerrar sesión de UNIR: borra la sesión guardada en este PC. La próxima vez tendrás que conectar de nuevo.
-- Cambiar de cinta: cierra la cinta en uso y vuelve a la pantalla de cintas, donde eliges otra o creas una nueva. No borra nada.
+- Cambiar de cinta: hace lo mismo que la tecla Regresar a inicio.
 - Versión: muestra la versión instalada. Buscar actualizaciones consulta si hay una más nueva.
 
 Una cinta es un perfil: una cuenta de UNIR con su carpeta de descargas, su sesión guardada y su historial de lo que ya grabó. Varias personas pueden usar la app en el mismo PC, y una misma persona puede tener dos cintas si estudia con dos cuentas. Cada una crea su cinta con su cuenta y su carpeta. Con una sola cinta la app entra directo; con varias pregunta cuál usar. Quitar, en la pantalla de cintas, borra la cinta y su sesión pero no los archivos. Pide dos clics para evitar accidentes.
@@ -116,7 +120,7 @@ Cada vez que la abres, la app consulta si hay una versión nueva. Si la hay, apa
 
 | Qué | Dónde |
 | --- | --- |
-| Material | La carpeta que elegiste, con una carpeta por materia y dentro 1 Programación semanal, 2 Temario, 3 Recursos audiovisuales y 4 Clases |
+| Material | La carpeta que elegiste, con una carpeta por materia y dentro 1 Programación semanal, 2 Temario, 3 Recursos audiovisuales, 4 Clases y 5 Documentación, con una subcarpeta por docente |
 | Lista de cintas | %APPDATA%\AtlasMaster |
 | Sesión del navegador y estado de cada materia | %LOCALAPPDATA%\AtlasMaster |
 | La aplicación | %LOCALAPPDATA%\Programs\AtlasMaster |
@@ -137,6 +141,7 @@ El material del campus pertenece a UNIR y a sus docentes. Úsalo para estudiar y
 | Aviso: la app necesita Microsoft Edge instalado | Instala o actualiza Microsoft Edge y abre la app otra vez |
 | La ventana de la app sale en blanco | Falta el componente Microsoft Edge WebView2 Runtime. Instálalo desde el sitio de Microsoft y abre la app otra vez |
 | Aviso: la sesión del campus venció | Haz clic en Conectar e inicia sesión de nuevo |
+| UNIR dice que no existe ninguna cuenta asociada a tu usuario | Tus aulas están en otro campus de UNIR. La app prueba los demás en la misma ventana y recuerda el tuyo; si Edge vuelve a pedir tus datos, escríbelos otra vez. Si termina en el portal de UNIR, haz clic en Acceder a mis aulas |
 | Pasaron 10 minutos sin iniciar sesión | Haz clic en Conectar otra vez |
 | Una pieza no se pudo grabar | La app la reintenta sola en las próximas revisiones automáticas. Si no quieres esperar, entra en la materia y haz clic en Grabar selección. Si vuelve a fallar, activa Mostrar Edge mientras trabaja en Ajustes, repite y envía el texto del aviso rojo a quien te pasó la app |
 | Una materia no aparece donde la esperas | Mira en las otras teclas del selector, porque UNIR la clasifica por fechas. Si la ocultaste en el campus, vuelve a mostrarla allá |

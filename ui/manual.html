@@ -41,8 +41,8 @@ code { font-family: inherit; background: var(--crema); padding: 0 .25rem; }
 }
 </style></head><body><div class="cabeza"><img src="logo.svg" alt=""><div><b>ATLAS·MÁSTER</b><span>ARCHIVO DE CLASES · CAMPUS UNIR · VERSIÓN 1.0.7</span></div></div><nav><a href="#uso">Manual de uso</a><a href="#instalacion">Instalación</a></nav><section class="doc" id="uso"><h1>Manual de uso de ATLAS·MÁSTER</h1>
 <h2>Qué es ATLAS·MÁSTER</h2>
-<p>ATLAS·MÁSTER descarga el material de tus materias del campus de UNIR (campusonline.unir.net) y lo guarda ordenado en tu computador. Cada vez que la abres revisa las materias en curso, te muestra lo nuevo y descarga solo lo que tú elijas.</p>
-<p>De cada materia baja cuatro secciones:</p>
+<p>ATLAS·MÁSTER descarga el material de tus materias del campus de UNIR (campusonline.unir.net o campusvirtual.educacion.unir.net) y lo guarda ordenado en tu computador. Cada vez que la abres revisa las materias en curso, te muestra lo nuevo y descarga solo lo que tú elijas.</p>
+<p>De cada materia baja cinco secciones:</p>
 <table>
 <thead>
 <tr>
@@ -58,9 +58,14 @@ code { font-family: inherit; background: var(--crema); padding: 0 .25rem; }
 <td>Programación semanal.pdf</td>
 </tr>
 <tr>
-<td>Temario</td>
+<td>Temario (o Temas)</td>
 <td>Un PDF por tema</td>
 <td>Tema 02 - El texto como dato.pdf</td>
+</tr>
+<tr>
+<td>Documentación</td>
+<td>Los archivos de las carpetas de la materia, por ejemplo la Documentación de cada docente</td>
+<td>Documentación Ana Pérez\Guía de la actividad 1.docx</td>
 </tr>
 <tr>
 <td>Recursos audiovisuales</td>
@@ -74,7 +79,7 @@ code { font-family: inherit; background: var(--crema); padding: 0 .25rem; }
 </tr>
 </tbody>
 </table>
-<p>Sirve para cualquier titulación de campusonline.unir.net cuyas materias tengan estas secciones en su menú. Para instalarla, mira el Manual de instalación.</p>
+<p>Sirve para cualquier titulación de esos campus cuyas materias tengan estas secciones en su menú. Para instalarla, mira el Manual de instalación.</p>
 <h2>Primer uso: crear tu cinta y conectar la cuenta</h2>
 <p>Cada persona que usa la app tiene una cinta: un nombre, su cuenta de UNIR y la carpeta donde se guarda su material.</p>
 <ol>
@@ -88,8 +93,9 @@ code { font-family: inherit; background: var(--crema); padding: 0 .25rem; }
 <p>La app no ve ni guarda tu contraseña. Guarda la sesión en este PC, cifrada con tu usuario de Windows, para no pedirte que entres cada vez. Cuando la sesión vence, vuelve a aparecer el botón Conectar.</p>
 <h2>La pantalla principal</h2>
 <p>Arriba está el visor ámbar. Muestra lo que hace la app en ese momento, por ejemplo CONECTANDO, REVISANDO 2/9 o GRABANDO 3/12. El contador NUEVO dice cuántas piezas nuevas encontró. A la derecha aparecen tu cinta y tu nombre en el campus.</p>
-<p>A la izquierda está el selector, con tres teclas: En curso, Por cursar y Cursadas. UNIR clasifica cada materia según sus fechas en el campus, y el número de cada tecla dice cuántas materias hay en ese grupo. Debajo están las funciones Revisar en curso, Abrir carpeta, Ajustes y Manual.</p>
-<p>En el centro, cada materia es una etiqueta de casete con su número, nombre y fechas, y la cantidad de piezas que ya tienes en archivo. El aviso rojo N POR GRABAR indica cuántas faltan. A la derecha de cada etiqueta hay cuatro medidores:</p>
+<p>A la izquierda, la primera tecla es Regresar a inicio: vuelve a la pantalla Elige tu cinta para escoger otra o crear una nueva. Si la app está revisando o grabando pregunta ¿Detener y salir? y pide un segundo clic, porque al salir se detiene ese trabajo. No borra nada.</p>
+<p>Debajo está el selector, con tres teclas: En curso, Por cursar y Cursadas. UNIR clasifica cada materia según sus fechas en el campus, y el número de cada tecla dice cuántas materias hay en ese grupo. Debajo están las funciones Revisar en curso, Abrir carpeta, Ajustes y Manual.</p>
+<p>En el centro, cada materia es una etiqueta de casete con su número, nombre y fechas, y la cantidad de piezas que ya tienes en archivo. El aviso rojo N POR GRABAR indica cuántas faltan. A la derecha de cada etiqueta hay cinco medidores:</p>
 <table>
 <thead>
 <tr>
@@ -104,7 +110,11 @@ code { font-family: inherit; background: var(--crema); padding: 0 .25rem; }
 </tr>
 <tr>
 <td>TE</td>
-<td>Temario</td>
+<td>Temario (o Temas)</td>
+</tr>
+<tr>
+<td>DO</td>
+<td>Documentación</td>
 </tr>
 <tr>
 <td>AV</td>
@@ -132,7 +142,7 @@ code { font-family: inherit; background: var(--crema); padding: 0 .25rem; }
 <p>Para revisar a mano usa Revisar en curso, que antes vuelve a leer la lista de materias del campus, o Revisar esta materia dentro de una materia. Con esta última puedes revisar también las materias por cursar o cursadas, que la revisión automática no incluye. La revisión abre cada sección del campus, así que con varias materias tarda unos minutos. La revisión automática genera el PDF de la programación semanal como mucho una vez al día; la revisión a mano lo genera siempre.</p>
 <p>Si borras de tu carpeta un archivo ya descargado, la siguiente revisión lo vuelve a ofrecer como pendiente. Lo que UNIR retira del campus antes de que lo descargues deja de aparecer.</p>
 <h2>Dentro de una materia</h2>
-<p>Al hacer clic en una materia ves su contenido como un casete de dos lados. El lado A tiene la Programación semanal y el Temario. El lado B tiene los Recursos audiovisuales y las Clases. Cada pieza muestra su número, su título y uno de estos estados:</p>
+<p>Al hacer clic en una materia ves su contenido como un casete de dos lados. El lado A tiene la Programación semanal, el Temario y la Documentación. El lado B tiene los Recursos audiovisuales y las Clases. Cada pieza muestra su número, su título y uno de estos estados:</p>
 <table>
 <thead>
 <tr>
@@ -163,7 +173,7 @@ code { font-family: inherit; background: var(--crema); padding: 0 .25rem; }
 </tr>
 </tbody>
 </table>
-<p>Las piezas pendientes y actualizadas traen una casilla, marcada desde el principio. Grabar selección descarga las marcadas, Revisar esta materia busca novedades solo en ella, Abrir carpeta abre su carpeta en el Explorador y Volver regresa a la lista. Las clases aparecen en orden de fecha, de la primera sesión a la última.</p>
+<p>Las piezas pendientes y actualizadas traen una casilla, marcada desde el principio. Grabar, junto a cada pieza, descarga solo esa. Grabar selección descarga las marcadas, Revisar esta materia busca novedades solo en ella, Abrir carpeta abre su carpeta en el Explorador y Volver regresa a la lista. Las clases aparecen en orden de fecha, de la primera sesión a la última.</p>
 <p>Una clase SIN GRABACIÓN se vuelve a consultar en cada revisión de su materia: al abrir la app y cada 6 horas si la materia está en curso, o cuando haces clic en Revisar esta materia. Cuando UNIR publica la grabación, pasa a PENDIENTE y aparece en la ventana Cinta nueva. Una descarga que falla queda marcada FALLÓ 1×, FALLÓ 2×, y así. La revisión automática, al abrir la app y cada 6 horas, la reintenta sola sin preguntarte, hasta 5 intentos. Después deja de insistir y la puedes grabar a mano con Grabar selección. Cuando se descarga bien, la marca desaparece.</p>
 <h2>Ver el material sin salir de la app</h2>
 <p>Cada pieza que ya está en archivo tiene un botón a la derecha. ABRIR muestra el PDF de la programación semanal o del temario dentro de la app, con su propia barra para pasar páginas, buscar, ampliar e imprimir. ▶ VER abre un video en el reproductor.</p>
@@ -176,7 +186,7 @@ code { font-family: inherit; background: var(--crema); padding: 0 .25rem; }
 <li>Cambiar carpeta: lo nuevo se guarda en la carpeta nueva. Lo que ya descargaste se queda en la anterior y la app lo vuelve a ofrecer como pendiente. Para conservar el avance, mueve primero las carpetas de tus materias a la nueva ubicación. No se puede cambiar mientras la app graba.</li>
 <li>Mostrar Edge mientras trabaja: deja ver la ventana del navegador mientras revisa y descarga. Sirve cuando algo falla.</li>
 <li>Cerrar sesión de UNIR: borra la sesión guardada en este PC. La próxima vez tendrás que conectar de nuevo.</li>
-<li>Cambiar de cinta: cierra la cinta en uso y vuelve a la pantalla de cintas, donde eliges otra o creas una nueva. No borra nada.</li>
+<li>Cambiar de cinta: hace lo mismo que la tecla Regresar a inicio.</li>
 <li>Versión: muestra la versión instalada. Buscar actualizaciones consulta si hay una más nueva.</li>
 </ul>
 <p>Una cinta es un perfil: una cuenta de UNIR con su carpeta de descargas, su sesión guardada y su historial de lo que ya grabó. Varias personas pueden usar la app en el mismo PC, y una misma persona puede tener dos cintas si estudia con dos cuentas. Cada una crea su cinta con su cuenta y su carpeta. Con una sola cinta la app entra directo; con varias pregunta cuál usar. Quitar, en la pantalla de cintas, borra la cinta y su sesión pero no los archivos. Pide dos clics para evitar accidentes.</p>
@@ -194,7 +204,7 @@ code { font-family: inherit; background: var(--crema); padding: 0 .25rem; }
 <tbody>
 <tr>
 <td>Material</td>
-<td>La carpeta que elegiste, con una carpeta por materia y dentro 1 Programación semanal, 2 Temario, 3 Recursos audiovisuales y 4 Clases</td>
+<td>La carpeta que elegiste, con una carpeta por materia y dentro 1 Programación semanal, 2 Temario, 3 Recursos audiovisuales, 4 Clases y 5 Documentación, con una subcarpeta por docente</td>
 </tr>
 <tr>
 <td>Lista de cintas</td>
@@ -238,6 +248,10 @@ code { font-family: inherit; background: var(--crema); padding: 0 .25rem; }
 <tr>
 <td>Aviso: la sesión del campus venció</td>
 <td>Haz clic en Conectar e inicia sesión de nuevo</td>
+</tr>
+<tr>
+<td>UNIR dice que no existe ninguna cuenta asociada a tu usuario</td>
+<td>Tus aulas están en otro campus de UNIR. La app prueba los demás en la misma ventana y recuerda el tuyo; si Edge vuelve a pedir tus datos, escríbelos otra vez. Si termina en el portal de UNIR, haz clic en Acceder a mis aulas</td>
 </tr>
 <tr>
 <td>Pasaron 10 minutos sin iniciar sesión</td>

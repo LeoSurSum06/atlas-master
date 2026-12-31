@@ -66,6 +66,9 @@
   <!-- Pantalla principal -->
   <section id="pPrincipal" class="pantalla principal" hidden>
     <nav class="selector" aria-label="Estado de las materias">
+      <div class="teclas">
+        <button class="tecla tecla-larga" id="bInicio"><span aria-hidden="true">◂</span> <span id="bInicioTexto">Regresar a inicio</span></button>
+      </div>
       <p class="etq">SELECTOR</p>
       <div class="teclas" role="group">
         <button class="tecla tecla-larga" data-filtro="en_curso" aria-pressed="true">En curso <b data-n="en_curso">0</b></button>
@@ -119,7 +122,7 @@
           <button class="tecla" id="bCarpetaCurso">Abrir carpeta</button>
         </div>
         <div class="lados">
-          <section class="lado" aria-labelledby="ladoA"><h3 id="ladoA"><span>LADO A</span> Programación y temario</h3><div id="dLadoA"></div></section>
+          <section class="lado" aria-labelledby="ladoA"><h3 id="ladoA"><span>LADO A</span> Programación, temario y documentación</h3><div id="dLadoA"></div></section>
           <section class="lado" aria-labelledby="ladoB"><h3 id="ladoB"><span>LADO B</span> Audiovisuales y clases</h3><div id="dLadoB"></div></section>
         </div>
       </div>

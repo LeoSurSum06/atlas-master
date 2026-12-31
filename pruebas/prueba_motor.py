@@ -102,7 +102,9 @@ m.listas["temario"][0]["firma"] = "h:2"
 m.llamadas.clear()
 m._t_escanear(["14428"], False)
 it = est.curso(14428)["items"]
-assert "av:Viejo" not in it, "no se limpió lo desaparecido"
+assert "av:Viejo" in it, "una sola lista incompleta no debe quitar una pieza pendiente"
+m._t_escanear(["14428"], False); assert it["av:Viejo"]["ausencias"] == 2
+m._t_escanear(["14428"], False); assert "av:Viejo" not in it, "no se limpió lo desaparecido"
 assert it["prog"]["estado"] == "descargado", it["prog"]
 assert it["tema:01"]["estado"] == "actualizado", it["tema:01"]
 # revisión automática al rato: la programación no se regenera
@@ -182,10 +184,10 @@ class Mc(M.Motor):
         s.perfil, s.estado = per2, est2
         s.ev = []; s.emitir = lambda t, **k: s.ev.append((t, k))
         s._cancel = threading.Event(); s.page = Pag(); s._visible = False
-        s.campus = []; s.abiertos = 0; s.enlaces = []
+        s.cargas = []; s.abiertos = 0; s.enlaces = []
     def _listo(s): pass
     def _ir(s, url): s.page.url = url
-    def _campus_listo(s, espera=0): return s.campus.pop(0) if s.campus else {"moodle": True, "anonimo": False, "titulo": ""}
+    def _campus_listo(s, espera=0): return s.cargas.pop(0) if s.cargas else {"moodle": True, "anonimo": False, "titulo": ""}
     def _enlaces_cursos(s): return s.enlaces
     def _abrir(s, visible): s.abiertos += 1
     def _guardar_sesion(s): pass
@@ -194,16 +196,16 @@ class Mc(M.Motor):
 
 mc = Mc()
 # a) Akamai devuelve su página en /my/: se pasa al modo oculto y se reintenta
-mc.campus = [{"moodle": False, "anonimo": False, "titulo": "Access Denied"},
+mc.cargas = [{"moodle": False, "anonimo": False, "titulo": "Access Denied"},
              {"moodle": True, "anonimo": False, "titulo": "Inicio"}]
 mc.page.respuestas = ["Fredy"]
 assert mc._verificar() is True and mc.abiertos == 1 and est2.datos["modo_nav"] == "oculto"
 # b) bloqueado también en modo oculto: no se da la sesión por buena
-mc.campus = [{"moodle": False, "anonimo": False, "titulo": "Access Denied"}]
+mc.cargas = [{"moodle": False, "anonimo": False, "titulo": "Access Denied"}]
 assert mc._verificar() is False and mc.abiertos == 1
 assert mc.ev[-1][0] == "sesion" and mc.ev[-1][1]["estado"] == "requerida"
 # c) sesión caducada
-mc.campus = [{"moodle": False, "anonimo": True, "titulo": ""}]
+mc.cargas = [{"moodle": False, "anonimo": True, "titulo": ""}]
 assert mc._verificar() is False
 # d) clasificación normal
 mc.ev.clear()
@@ -283,6 +285,67 @@ m._t_escanear(["14428"], True)
 assert pedidos == [[{"cid": "14428", "key": claves[0]}]], pedidos
 assert any(e[0] == "aviso" and "Reintentando 1 descarga" in e[1]["mensaje"] for e in eventos)
 assert [x for x in M.detalle_curso(m.estado.copia(), "14428")["secciones"] for y in x["items"] if y.get("fallos")]
+
+# 14 cerrar en pleno trabajo (Regresar a inicio) descarta la cola: la tarea siguiente no llega a arrancar
+hechas = []
+class Mcola(M.Motor):
+    def _t_larga(self):
+        hechas.append("larga")
+        while True:
+            self._chk(); time.sleep(0.02)
+    def _t_otra(self): hechas.append("otra")
+mq = Mcola(per, est, lambda *a, **k: None)
+mq.tarea("larga"); mq.tarea("otra")
+fin = time.time() + 15
+while not hechas and time.time() < fin: time.sleep(0.02)
+assert mq.cerrar() and hechas == ["larga"], hechas
+
+# 15 el registro del inicio de sesión no lleva parámetros, correos ni códigos
+assert M.ruta_segura("https://crosscutting.unir.net/login?user=a@b.c&x=1#t") == "crosscutting.unir.net/login"
+assert M.ruta_segura("https://x.unir.net/u/ana%40b.c/" + "f" * 50 + "/fin") == "x.unir.net/u/…/…/fin"
+
+# 16 cada cinta usa su campus; un valor raro en el estado no saca a la app de unir.net
+mc2 = Mc(); assert mc2.campus == M.CAMPUS
+est2.datos["campus"] = "https://campusvirtual.educacion.unir.net"
+assert mc2.campus == "https://campusvirtual.educacion.unir.net" and mc2._en_mi_campus(mc2.campus + "/my/")
+assert not mc2._en_mi_campus(M.CAMPUS + "/my/")
+for malo in ("https://unir.net.malo.com", "http://campusonline.unir.net", "https://malo.com/x.unir.net", 7):
+    est2.datos["campus"] = malo; assert mc2.campus == M.CAMPUS, malo
+
+# 17 una descarga que nunca empieza cuenta como fallo, y se reintenta sola pocas veces
+its[claves[2]].update(estado="pendiente"); its[claves[2]].pop("fallos", None)
+m._cont = {"i": 0, "n": 1, "ok": 0, "fallas": []}
+m._guardar(14428, claves[2], None, T)
+assert its[claves[2]]["fallos"] == 2 and len(m._cont["fallas"]) == 1
+assert "el campus no empezó la descarga" in (est.dir / "registro.log").read_text(encoding="utf-8")
+assert {"cid": "14428", "key": claves[2]} in M.para_reintentar(m.estado.datos, ["14428"])
+m._guardar(14428, claves[2], None, T); m._guardar(14428, claves[2], None, T)
+assert {"cid": "14428", "key": claves[2]} not in M.para_reintentar(m.estado.datos, ["14428"])
+
+# 18 una clase se reconoce por fecha y hora aunque el campus cambie su nombre
+P, Q = "2026-09-10 0600 - 696073 CODIGO", "2026-09-10 0600 - Semana 1"
+def it_(base, estado): return {"seccion": "clases", "base": base, "titulo": base, "estado": estado}
+def en_(base, disp): return {"key": "clase:" + base, "base": base, "titulo": base, "disponible": disp}
+its = {"clase:" + Q: it_(Q, "descargado"), "clase:" + P: it_(P, "sin_grabacion")}
+r = M.unificar_clases(its, [en_(P, False)])                       # descargada y vuelve el código: se queda la descargada
+assert list(its) == ["clase:" + Q] and r[0]["key"] == "clase:" + Q, (its, r)
+its = {"clase:" + Q: it_(Q, "pendiente")}
+r = M.unificar_clases(its, [en_(P, False)]); assert r[0]["key"] == "clase:" + Q and r[0]["disponible"] and its
+its = {"clase:" + P: it_(P, "sin_grabacion")}
+r = M.unificar_clases(its, [en_(Q, True)]); assert r[0]["key"] == "clase:" + Q and not its   # llega el nombre real
+its = {"clase:" + P: it_(P, "descargado")}
+r = M.unificar_clases(its, [en_(Q, True)]); assert r[0]["key"] == "clase:" + P and its        # no se baja dos veces
+dos = [en_("2026-09-10 0600 - Grupo A", True), en_("2026-09-10 0600 - Grupo B", True)]
+its = {"clase:" + Q: it_(Q, "pendiente")}
+assert M.unificar_clases(its, dos) == dos and its                 # dos clases a la misma hora: no se tocan
+assert M.sesion_de("sin-fecha 0600 - x") == "" and M.sesion_de("2026-09-10  - x") == ""
+
+# 19 nombre de las carpetas de Documentación
+D = "Documentación + ANA PÉREZ"
+assert M.nombre_carpeta(D + " Grupo/s Ver Nº de subcarpetas 3", ["Documentación", D]) == D
+assert M.nombre_carpeta("Ver", ["Desarrollo Sostenible", D]) == D
+assert M.nombre_carpeta("Recursos Grupo/s Ver Nº de archivos 24", []) == "Recursos"
+assert M.nombre_carpeta("", []) == ""
 
 print("todas las pruebas pasaron")
 shutil.rmtree(T)

@@ -106,7 +106,7 @@ button, input { font: inherit; color: inherit; }
 .tecla[aria-pressed="true"] { background: linear-gradient(180deg, #e2d3ad, #cdbb8f); }
 .tecla:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 .tecla b { margin-left: auto; font: 700 .8125rem var(--f-dato); font-variant-numeric: tabular-nums; }
-.tecla-larga { width: 100%; justify-content: flex-start; padding: .8rem .9rem; }
+.tecla-larga { width: 100%; justify-content: flex-start; text-align: left; padding: .8rem .9rem; }
 .tecla-rec { background: linear-gradient(180deg, #f0634a, #c9361f); color: #fff6e6; }
 .tecla-rec:hover { background: linear-gradient(180deg, #ff765c, #d63e26); }
 .tecla-rec span { color: #fff6e6; }
@@ -202,7 +202,7 @@ main { min-height: 0; overflow: hidden; position: relative; }
 .materia .num { font: 400 1.5rem/1 var(--f-marca); color: var(--marron); text-align: center; padding-top: .3rem; }
 .materia .nom { font: 400 1.1rem/1.25 var(--f-etiqueta); padding-top: .35rem; }
 .materia .meta { font-size: .6875rem; color: #4d4436; margin-top: .15rem; }
-.medidores { display: grid; grid-template-columns: repeat(4, auto); gap: .3rem var(--e4); padding-top: .35rem; }
+.medidores { display: grid; grid-template-columns: repeat(5, auto); gap: .3rem var(--e4); padding-top: .35rem; }
 .med { display: grid; gap: .2rem; }
 .med small { display: flex; justify-content: space-between; gap: .4rem; font: 700 .625rem/1 var(--f-dato); color: #4d4436; font-variant-numeric: tabular-nums; }
 .leds { display: flex; gap: 2px; }
